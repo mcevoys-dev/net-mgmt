@@ -37,6 +37,7 @@ import topology as topology_mod
 import reconcile as reconcile_mod
 import mist_sle
 import mist_client_events
+import mist_switches
 from event_log import EventLog
 from opnsense_extras import OPNsenseExtras
 from proxmox_mon import ProxmoxMonitor
@@ -753,7 +754,16 @@ def fetch_all() -> dict:
         except Exception as e:
             errors.append(f"Central: {e}")
 
-    results["opnsense"] = {"gateways": [], "interfaces": [], "dhcp_leases": [], "dhcp_total": 0}
+    # Switches managed by Mist, reshaped like Central's records and folded in,
+    # so every page shows them whichever cloud manages the switch.
+    if CFG.mist.enabled and CFG.mist.switches and MIST_SITE_ID:
+        try:
+            mist_switches.merge(results["central"],
+                                mist_switches.fetch(MistClient().get, MIST_SITE_ID))
+        except Exception as e:
+            errors.append(f"Mist switches: {e}")
+
+    results["opnsense"] ={"gateways": [], "interfaces": [], "dhcp_leases": [], "dhcp_total": 0}
     if CFG.opnsense.enabled:
         try:
             results["opnsense"] = fetch_opnsense()

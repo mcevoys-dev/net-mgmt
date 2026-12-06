@@ -22,6 +22,14 @@ wireless service levels (SLEs) and client connection failures.
    URL when the site is selected). `org_id` is read from the token if left
    blank. `--check` lists the sites the token can see.
 
+**Switches in Mist.** Switches that Mist manages are read with the same token
+(switch stats, port stats and wired clients) and appear on the Switches,
+Topology and wired-device pages exactly like Central's, labelled "Managed by
+Mist". Mist also reports per-port receive/transmit errors, which the Switches
+page lists under "Worth a look". You can run some switches in Central and some
+in Mist; if a switch shows up in both (for example while you move it), the Mist
+copy is used. Set `mist.switches: false` to skip this.
+
 ## HPE Aruba Central (switches)
 
 What it provides: switch status and health, per-port status, speed and PoE,

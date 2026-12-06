@@ -37,6 +37,7 @@ mist:
   site_id: ""                     # blank = find the site by name below
   site_name: Home                 # blank = first site in the org
   token_file: mist_token.txt      # API token on one line
+  switches: true                  # also show switches Mist manages (same token)
 
 # ── HPE Aruba Central (switches) ─────────────────────────────────────────────
 central:

@@ -317,7 +317,7 @@ def ap_health(aps, port_power=None):
     }
 
 
-# ── switch detail + ports (Aruba Central, polled in the background) ──────────
+# ── switch detail + ports (Central polled in the background; Mist via main poll) ─
 
 SWITCH_POLL_SECONDS = 300
 _sw_cache = {"by_serial": {}, "fetched": None, "error": None}
@@ -335,16 +335,24 @@ def _num(v):
 def _poll_switches(g):
     while True:
         try:
-            switches = g["get_data"]().get("central", {}).get("switches", [])
+            central = g["get_data"]().get("central", {})
+            switches = central.get("switches", [])
             if switches:
-                client = g["CentralClient"]()
+                client = None
                 out = {}
                 for sw in switches:
                     serial = sw.get("serial")
                     if not serial:
                         continue
                     entry = {"detail": {}, "ports": [], "error": None}
+                    if sw.get("source") == "mist":
+                        # Mist switches arrive with the main poll, ports included.
+                        entry["detail"] = central.get("mist_details", {}).get(serial, {})
+                        entry["ports"] = central.get("mist_ports", {}).get(serial, [])
+                        out[serial] = entry
+                        continue
                     try:
+                        client = client or g["CentralClient"]()
                         entry["detail"] = client.get(f"/monitoring/v1/switches/{serial}")
                         entry["ports"] = client.get(f"/monitoring/v1/switches/{serial}/ports").get("ports", [])
                     except Exception as e:
@@ -425,6 +433,7 @@ def switches_view(g):
                 "poe": (p.get("poe_state") or "").lower() == "up", "poe_w": poe_w,
                 "vlan": p.get("vlan"), "mode": p.get("mode"), "uplink": p.get("is_uplink"),
                 "down_reason": p.get("intf_state_down_reason"), "phy": p.get("phy_type"),
+                "errors": int((_num(p.get("rx_errors")) or 0) + (_num(p.get("tx_errors")) or 0)),
                 "devices": devs,
             })
         ports.sort(key=lambda x: [int(t) if t.isdigit() else t for t in str(x["port"]).replace("/", " ").split()])
@@ -442,6 +451,8 @@ def switches_view(g):
             "ports": ports, "ports_up": len(up_ports), "ports_total": len(ports),
             "slow": [p for p in ports if p["slow"]], "half": [p for p in ports if p["half"]],
             "error": entry.get("error"), "rebooted": bool(_uptime_now(det)) and _uptime_now(det) < 86400,
+            "source": "Mist" if sw.get("source") == "mist" else "Central",
+            "errored": [p for p in ports if p["errors"]],
         })
     return {"switches": out, "firmware": [f for f in fw if f], "fetched": fetched, "error": error,
             "pending": not fetched}
@@ -1918,7 +1929,7 @@ OVERVIEW_HTML = _page(r"""
   <!-- Switches -->
   <section class="card c12">
     <div class="card-h">
-      <div><div class="card-t">{{ icon('switch') }} Switches</div><div class="card-sub">Aruba Central · {{ switch_total }} total</div></div>
+      <div><div class="card-t">{{ icon('switch') }} Switches</div><div class="card-sub">{{ switch_total }} total</div></div>
       <div class="card-x"><a class="card-link" href="/switches">Ports ›</a></div>
     </div>
     <div class="card-b flush">
@@ -2764,9 +2775,9 @@ TOPOLOGY_HTML = _page(r"""
 # ── Switches ─────────────────────────────────────────────────────────────────
 
 SWITCHES_HTML = _page(r"""
-{% call page_head('Switches', (v.switches | length) ~ ' Aruba switches · ports refresh every 5 minutes from Central') %}{% endcall %}
+{% call page_head('Switches', (v.switches | length) ~ ' switches · ' ~ (v.switches | map(attribute='source') | unique | join(' and ')) ~ ' · ports refresh every few minutes') %}{% endcall %}
 {% if v.pending %}
-<div class="info-banner" style="margin:0 0 1rem">{{ icon('info') }}<span>Fetching port details from Central; this page fills in within a minute of the dashboard starting.{% if v.error %} Last error: {{ v.error }}{% endif %}</span></div>
+<div class="info-banner" style="margin:0 0 1rem">{{ icon('info') }}<span>Fetching port details; this page fills in within a minute of the dashboard starting.{% if v.error %} Last error: {{ v.error }}{% endif %}</span></div>
 {% endif %}
 
 {% set notes = [] %}
@@ -2775,6 +2786,7 @@ SWITCHES_HTML = _page(r"""
   {% if sw.rebooted %}{% set _ = notes.append(sw.name ~ ' restarted ' ~ (sw.uptime | duration) ~ ' ago.') %}{% endif %}
   {% for p in sw.half %}{% set _ = notes.append(sw.name ~ ' port ' ~ p.port ~ ' is running half duplex.') %}{% endfor %}
   {% if sw.error %}{% set _ = notes.append(sw.name ~ ': could not read port details (' ~ sw.error ~ ').') %}{% endif %}
+  {% for p in sw.errored %}{% set _ = notes.append(sw.name ~ ' port ' ~ p.port ~ ' has ' ~ p.errors ~ ' receive/transmit errors (often a bad cable or connector).') %}{% endfor %}
 {% endfor %}
 {% set slow = [] %}
 {% for sw in v.switches %}{% for p in sw.slow %}{% set _ = slow.append((sw.name, p)) %}{% endfor %}{% endfor %}
@@ -2820,7 +2832,7 @@ SWITCHES_HTML = _page(r"""
 
 {% for sw in v.switches if sw.ports %}
 <section class="card" data-table="ports-{{ loop.index }}" style="margin-bottom:1rem">
-  <div class="card-h"><div><div class="card-t">{{ icon('switch') }} {{ sw.name }} ports</div><div class="card-sub">What is plugged in comes from Central's wired clients and Mist's AP uplink data</div></div></div>
+  <div class="card-h"><div><div class="card-t">{{ icon('switch') }} {{ sw.name }} ports</div><div class="card-sub">Managed by {{ sw.source }} · what is plugged in comes from {{ sw.source }}'s wired clients and Mist's AP uplink data</div></div></div>
   <div class="tbl-tools">
     <label class="tbl-filter">{{ icon('search') }}<input type="text" placeholder="Filter ports or devices…"/></label>
     <div class="chips">

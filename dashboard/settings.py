@@ -35,6 +35,7 @@ DEFAULTS = {
         "site_id": "",
         "site_name": "",
         "token_file": "mist_token.txt",
+        "switches": True,       # also read switches Mist manages
     },
     "central": {
         "enabled": False,
