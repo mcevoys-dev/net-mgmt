@@ -19,6 +19,9 @@ from pathlib import Path
 
 RETENTION_DAYS = 7
 DEBOUNCE_CYCLES = 2  # device appear/vanish must persist this many polls
+# An unaccounted device that drops out of the gap set and comes back (ARP
+# scans miss quiet devices) is only announced again after this long away.
+REANNOUNCE_HOURS = 24
 # Client-failure seen-keys older than this are dropped from the .cfseen file.
 # Mist's failure window is 24h; keys for anything still in the log are rebuilt
 # from the log itself on load, so this only needs to cover the Mist window.
@@ -52,6 +55,23 @@ class EventLog:
         self._cf_seen_path = path.with_suffix(".cfseen")
         self._load()
         self._load_cf_seen()
+        # mac -> last time it was in the unaccounted set, seeded from the log
+        # so a restart doesn't re-announce devices logged in the last week.
+        self._gap_last = {}
+        for e in self.events:
+            mac = ((e.get("detail") or {}).get("mac") or "").lower()
+            if e.get("kind") == "unaccounted" and mac:
+                t = self._parse_ts(e.get("ts"))
+                if t and (mac not in self._gap_last or t > self._gap_last[mac]):
+                    self._gap_last[mac] = t
+
+    @staticmethod
+    def _parse_ts(ts):
+        try:
+            t = datetime.fromisoformat(str(ts))
+            return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
 
     # ── persistence ────────────────────────────────────────────────────────
     @staticmethod
@@ -326,6 +346,9 @@ class EventLog:
         if prev is None:
             # first poll after start: establish baseline, don't flood with events
             self._prev = cur
+            now = datetime.now(timezone.utc)
+            for mac in cur["gap_macs"]:
+                self._gap_last[mac] = now
             return
 
         # WAN gateway state changes. States: online / degraded / down.
@@ -390,9 +413,14 @@ class EventLog:
         # wasn't already known last poll. It increments each cycle it stays in
         # the gap set, and logs once it crosses the debounce threshold.
         known_prev = prev["gap_macs"]
+        now = datetime.now(timezone.utc)
+        recent = now - timedelta(hours=REANNOUNCE_HOURS)
         for mac in cur["gap_macs"]:
             if mac in known_prev and mac not in self._appear_pending:
                 # already established before we started tracking; not "new"
+                continue
+            if mac not in known_prev and self._gap_last.get(mac, recent) > recent:
+                # back after a short absence (missed by an ARP scan): not new
                 continue
             # it's either newly-appeared or already mid-debounce: count it
             self._appear_pending[mac] = self._appear_pending.get(mac, 0) + 1
@@ -411,5 +439,11 @@ class EventLog:
                     f"New unaccounted device: {dev.get('ip', mac)}",
                     {"mac": mac, "ip": dev.get("ip", ""), "vendor": dev.get("vendor", "")},
                 )
+
+        for mac in cur["gap_macs"]:
+            self._gap_last[mac] = now
+        cutoff = now - timedelta(days=RETENTION_DAYS)
+        for mac in [m for m, t in self._gap_last.items() if t < cutoff]:
+            del self._gap_last[mac]
 
         self._prev = cur

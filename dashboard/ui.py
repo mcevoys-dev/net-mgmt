@@ -671,6 +671,20 @@ FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 FAVICON_DOTS = {"danger": "#e5484d", "warn": "#f2b01e"}
 
 
+def group_events(events, n=6, window=60):
+    """Newest-first events -> up to n rows, repeats of the same message folded
+    into the newest one with a count (looking at the last `window` events)."""
+    out, idx = [], {}
+    for e in events[:window]:
+        k = (e.get("message"), e.get("severity"))
+        if k in idx:
+            out[idx[k]]["count"] += 1
+        elif len(out) < n:
+            idx[k] = len(out)
+            out.append(dict(e, count=1))
+    return out
+
+
 def install(app, g):
     """Register template helpers. `g` is app.py's globals()."""
     cfg = g["CFG"]
@@ -691,6 +705,8 @@ def install(app, g):
         ui_fw_summary=lambda: firewall_summary(g),
         ui_pve_summary=lambda: proxmox_summary(g),
         ui_bits=fmt_bits,
+        ui_recent_activity=lambda n=6: group_events(
+            [e for e in g["_event_log"].recent(500) if e.get("kind") != "client"], n),
         UTIL_WARN=UTIL_WARN, UTIL_BAD=UTIL_BAD, RETRY_WARN=RETRY_WARN, RETRY_BAD=RETRY_BAD,
     )
     app.jinja_env.filters["duration"] = fmt_duration
@@ -892,7 +908,7 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     :root{
       --bg:#f3f4f6; --surface:#ffffff; --surface2:#f7f8fa; --surface3:#eef0f3;
       --border:#e2e5e9; --border-strong:#cfd4da;
-      --text:#1d2329; --text2:#3d4650; --muted:#6b7480;
+      --text:#1a2027; --text2:#353e48; --muted:#56606c;
       --accent:#01a982; --accent-ink:#00805f; --accent-soft:rgba(1,169,130,.10);
       --info:#0d7fb0; --info-soft:rgba(13,127,176,.10);
       --good:#0f9d6b; --good-soft:rgba(15,157,107,.11);
@@ -911,7 +927,7 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     :root[data-theme="dark"]{
       --bg:#0e1116; --surface:#161a20; --surface2:#1b2028; --surface3:#232933;
       --border:#2a3039; --border-strong:#3a424d;
-      --text:#e7eaee; --text2:#c5cbd3; --muted:#949daa;
+      --text:#eceff2; --text2:#ccd2d9; --muted:#a6afbb;
       --accent:#1fc79c; --accent-ink:#3ad7ad; --accent-soft:rgba(31,199,156,.13);
       --info:#4cb8e8; --info-soft:rgba(76,184,232,.13);
       --good:#35d398; --good-soft:rgba(53,211,152,.13);
@@ -923,7 +939,7 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
       color-scheme:dark;
     }
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-    html{font-size:14px;-webkit-text-size-adjust:100%}
+    html{font-size:15px;-webkit-text-size-adjust:100%}
     body{background:var(--bg);color:var(--text);font-family:var(--ui);line-height:1.45;min-height:100vh}
     a{color:inherit}
     .ic{width:18px;height:18px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -951,7 +967,7 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .tb-search kbd{position:absolute;right:.55rem;top:50%;transform:translateY(-50%);font:600 .68rem var(--ui);color:var(--muted);
                    border:1px solid var(--border-strong);border-radius:4px;padding:0 .3rem;background:var(--surface2)}
     .tb-right{display:flex;align-items:center;gap:.35rem}
-    .tb-updated{font-size:.75rem;color:var(--muted);white-space:nowrap;margin-right:.3rem;display:flex;align-items:center;gap:.4rem}
+    .tb-updated{font-size:.8rem;color:var(--muted);white-space:nowrap;margin-right:.3rem;display:flex;align-items:center;gap:.4rem}
     .live-dot{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px var(--good-soft)}
     .btn{display:inline-flex;align-items:center;gap:.4rem;height:32px;padding:0 .8rem;border-radius:7px;font:600 .8rem var(--ui);
          border:1px solid var(--border-strong);background:var(--surface);color:var(--text);cursor:pointer;text-decoration:none;white-space:nowrap}
@@ -973,10 +989,10 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .search-result:hover{background:var(--surface2)}
     .sr-header{display:flex;align-items:center;gap:.5rem;margin-bottom:.2rem}
     .sr-name{font-weight:600;font-size:.86rem}
-    .sr-line{font-size:.75rem;color:var(--muted);display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin-top:.1rem}
+    .sr-line{font-size:.8rem;color:var(--muted);display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin-top:.1rem}
     .sr-line-dim{opacity:.8}
     .sr-sep{color:var(--border-strong)}
-    .sr-mac,.sr-port{font-family:var(--mono);font-size:.7rem}
+    .sr-mac,.sr-port{font-family:var(--mono);font-size:.76rem}
     .sr-port{background:var(--surface3);border-radius:3px;padding:0 .3rem}
     .sr-vendor{font-style:italic}
     .sr-icon{display:none}
@@ -991,13 +1007,13 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
              border-right:1px solid var(--border);overflow-y:auto;padding:.75rem .6rem 1rem;display:flex;flex-direction:column;
              transition:width .15s ease}
     .sb-sec{margin-bottom:.9rem}
-    .sb-sec-t{font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:.35rem .65rem}
+    .sb-sec-t{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:.35rem .65rem}
     .sb-link{display:flex;align-items:center;gap:.65rem;padding:.48rem .65rem;border-radius:7px;color:var(--text2);
              text-decoration:none;font-size:.86rem;font-weight:500;position:relative;white-space:nowrap}
     .sb-link:hover{background:var(--surface3);color:var(--text)}
     .sb-link.active{background:var(--accent-soft);color:var(--accent-ink);font-weight:650}
     .sb-link.active::before{content:"";position:absolute;left:-.6rem;top:.35rem;bottom:.35rem;width:3px;border-radius:0 3px 3px 0;background:var(--accent)}
-    .sb-count{margin-left:auto;font-size:.7rem;font-weight:600;color:var(--muted);background:var(--surface3);border-radius:10px;padding:.05rem .45rem}
+    .sb-count{margin-left:auto;font-size:.76rem;font-weight:600;color:var(--muted);background:var(--surface3);border-radius:10px;padding:.05rem .45rem}
     .sb-link.active .sb-count{background:var(--surface);color:var(--accent-ink)}
     .sb-count.hot{background:var(--danger-soft);color:var(--danger)}
     .sb-foot{margin-top:auto;border-top:1px solid var(--border);padding-top:.6rem}
@@ -1017,13 +1033,13 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     /* ── Main ── */
     .content{margin-left:var(--sb-w);padding:calc(var(--top-h) + 1.1rem) 1.5rem 3rem;transition:margin-left .15s ease;min-width:0}
     .content-inner{max-width:1600px;margin:0 auto}
-    .crumbs{display:flex;align-items:center;gap:.35rem;font-size:.78rem;color:var(--muted);margin-bottom:.35rem}
+    .crumbs{display:flex;align-items:center;gap:.35rem;font-size:.82rem;color:var(--muted);margin-bottom:.35rem}
     .crumbs a{text-decoration:none;color:var(--muted)}
     .crumbs a:hover{color:var(--text)}
     .crumbs b{color:var(--text2);font-weight:600}
     .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.1rem}
     .page-head h1{font-size:1.55rem;font-weight:750;letter-spacing:-.02em;line-height:1.2}
-    .page-sub{font-size:.85rem;color:var(--muted);margin-top:.15rem}
+    .page-sub{font-size:.92rem;color:var(--muted);margin-top:.15rem}
     .page-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 
     /* ── Cards & grid ── */
@@ -1033,19 +1049,19 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);
           display:flex;flex-direction:column;min-width:0}
     .card-h{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;padding:.95rem 1.1rem .2rem}
-    .card-t{font-size:.98rem;font-weight:700;letter-spacing:-.005em;display:flex;align-items:center;gap:.5rem}
+    .card-t{font-size:1.06rem;font-weight:700;letter-spacing:-.005em;display:flex;align-items:center;gap:.5rem}
     .card-t .ic{color:var(--muted);width:17px;height:17px}
-    .card-sub{font-size:.78rem;color:var(--muted);margin-top:.1rem}
+    .card-sub{font-size:.85rem;color:var(--muted);margin-top:.1rem}
     .card-x{display:flex;align-items:center;gap:.5rem;flex-shrink:0}
     .card-b{padding:.75rem 1.1rem 1rem;flex:1;min-width:0}
     .card-b.flush{padding:.5rem 0 0}
-    .card-link{font-size:.78rem;font-weight:600;color:var(--info);text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:.2rem}
+    .card-link{font-size:.85rem;font-weight:600;color:var(--info);text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:.2rem}
     .card-link:hover{text-decoration:underline}
-    .card-foot{border-top:1px solid var(--border);padding:.55rem 1.1rem;font-size:.75rem;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+    .card-foot{border-top:1px solid var(--border);padding:.55rem 1.1rem;font-size:.82rem;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:.5rem}
     .empty{padding:2.2rem 1rem;text-align:center;color:var(--muted);font-size:.85rem}
     .empty .ic{width:34px;height:34px;display:block;margin:0 auto .5rem;opacity:.5}
-    .note{font-size:.78rem;color:var(--muted);line-height:1.5}
-    .info-banner{display:flex;gap:.6rem;align-items:flex-start;font-size:.8rem;color:var(--text2);background:var(--info-soft);
+    .note{font-size:.84rem;color:var(--muted);line-height:1.5}
+    .info-banner{display:flex;gap:.6rem;align-items:flex-start;font-size:.88rem;color:var(--text2);background:var(--info-soft);
                  border-radius:8px;padding:.6rem .8rem;margin-top:.6rem}
     .info-banner .ic{color:var(--info);width:16px;height:16px;margin-top:1px}
     .error-banner{display:flex;gap:.6rem;align-items:center;background:var(--danger-soft);border:1px solid var(--danger);
@@ -1056,17 +1072,17 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);
           padding:.9rem 1.05rem;text-decoration:none;color:inherit;display:block;position:relative}
     a.stat:hover{border-color:var(--accent)}
-    .stat-l{font-size:.78rem;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:.4rem}
+    .stat-l{font-size:.85rem;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:.4rem}
     .stat-l .ic{width:15px;height:15px}
     .stat-v{font-size:1.9rem;font-weight:750;letter-spacing:-.02em;line-height:1.15;margin-top:.25rem;font-variant-numeric:tabular-nums}
-    .stat-v small{font-size:1rem;color:var(--muted);font-weight:600}
-    .stat-s{font-size:.76rem;color:var(--muted);margin-top:.1rem}
+    .stat-v small{font-size:1.15rem;color:var(--muted);font-weight:600}
+    .stat-s{font-size:.84rem;color:var(--muted);margin-top:.1rem}
     .stat-spark{margin-top:.45rem;height:26px}
     .stats-slim{gap:.6rem}
     .stats-slim .stat{padding:.55rem .8rem}
     .stats-slim .stat-v{font-size:1.3rem;margin-top:.1rem}
     .stats-slim .stat-v small{font-size:.8rem}
-    .stats-slim .stat-s{font-size:.72rem}
+    .stats-slim .stat-s{font-size:.8rem}
     .stats-slim .stat-spark{margin-top:.25rem;height:18px}
     .att{margin-bottom:1rem;border-left:4px solid var(--good)}
     .att.att-warn{border-left-color:var(--warn-dot)}
@@ -1075,26 +1091,26 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .att-row{display:flex;align-items:flex-start;gap:.7rem;padding:.6rem 1.1rem;border-top:1px solid var(--border)}
     .att-row .dot{margin-top:.42rem;flex:none}
     .att-main{flex:1;min-width:0}
-    .att-text{font-size:.88rem;color:var(--text);overflow-wrap:anywhere}
-    .att-meta{font-size:.74rem;color:var(--muted);margin-top:.1rem}
+    .att-text{font-size:.95rem;color:var(--text);overflow-wrap:anywhere}
+    .att-meta{font-size:.82rem;color:var(--muted);margin-top:.1rem}
     .att-meta a{color:var(--info);text-decoration:none}
     .att-act{flex:none;position:relative}
     .att-menu summary{list-style:none;cursor:pointer}
     .att-menu summary::-webkit-details-marker{display:none}
     .att-menu form{position:absolute;right:0;top:calc(100% + 4px);z-index:20;background:var(--surface);border:1px solid var(--border-strong);
       border-radius:8px;box-shadow:var(--shadow);display:flex;flex-direction:column;min-width:130px;padding:.25rem}
-    .att-opt{background:none;border:0;text-align:left;padding:.4rem .6rem;border-radius:6px;font:inherit;font-size:.8rem;color:var(--text);cursor:pointer}
+    .att-opt{background:none;border:0;text-align:left;padding:.4rem .6rem;border-radius:6px;font:inherit;font-size:.86rem;color:var(--text);cursor:pointer}
     .att-opt:hover{background:var(--surface3)}
-    .att-clear{display:flex;align-items:center;gap:.6rem;padding:.85rem 1.1rem;font-size:.9rem;color:var(--text2)}
+    .att-clear{display:flex;align-items:center;gap:.6rem;padding:.9rem 1.1rem;font-size:1rem;color:var(--text2)}
     .att-clear .ic{color:var(--good);width:18px;height:18px}
     .att-more{border-top:1px solid var(--border);padding:.2rem 0}
-    .att-more details > summary{cursor:pointer;padding:.45rem 1.1rem;font-size:.78rem;color:var(--muted);font-weight:600}
+    .att-more details > summary{cursor:pointer;padding:.5rem 1.1rem;font-size:.86rem;color:var(--text2);font-weight:600}
     .att-more details[open] > summary{color:var(--text2)}
     .att-more .att-row,.att-fold .att-row{padding-left:1.6rem}
     .att-fold{border-top:1px solid var(--border)}
-    .att-fold > details > summary{cursor:pointer;padding:.45rem 1.1rem .45rem 2.1rem;font-size:.78rem;color:var(--info);font-weight:600}
+    .att-fold > details > summary{cursor:pointer;padding:.5rem 1.1rem .5rem 2.1rem;font-size:.86rem;color:var(--info);font-weight:600}
     .mbar-resv{position:relative}.mbar-resv > i{position:absolute;left:0;top:0;bottom:0;border-radius:inherit;background:repeating-linear-gradient(135deg,var(--border-strong) 0 3px,transparent 3px 6px)}.mbar-resv > span{position:relative}
-    .h-why{font-size:.72rem;color:var(--muted);margin:.1rem 0 0 1.55rem;line-height:1.3}
+    .h-why{font-size:.82rem;color:var(--muted);margin:.1rem 0 0 1.55rem;line-height:1.3}
     @media (max-width:600px){.h-why{display:none}.att-row{padding:.6rem .8rem}}
     .kpi-spark{width:100%;height:26px;display:block}
     .v-good{color:var(--good)}.v-warn{color:var(--warn)}.v-danger{color:var(--danger)}.v-info{color:var(--info)}
@@ -1102,8 +1118,8 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     /* status dots / pills */
     .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0;background:var(--muted)}
     .dot.good{background:var(--good)}.dot.warn{background:var(--warn-dot)}.dot.danger{background:var(--danger-dot)}.dot.info{background:var(--info)}.dot.muted{background:var(--border-strong)}
-    .status{display:inline-flex;align-items:center;gap:.4rem;font-size:.8rem;font-weight:500}
-    .pill{display:inline-flex;align-items:center;gap:.3rem;border-radius:5px;padding:.08rem .45rem;font-size:.72rem;font-weight:600;white-space:nowrap}
+    .status{display:inline-flex;align-items:center;gap:.4rem;font-size:.88rem;font-weight:500}
+    .pill{display:inline-flex;align-items:center;gap:.3rem;border-radius:5px;padding:.08rem .45rem;font-size:.78rem;font-weight:600;white-space:nowrap}
     .pill-good{background:var(--good-soft);color:var(--good)}
     .pill-warn{background:var(--warn-soft);color:var(--warn)}
     .pill-danger{background:var(--danger-soft);color:var(--danger)}
@@ -1114,16 +1130,16 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .cat-assoc,.cat-roam,.cat-arp{background:var(--info-soft);color:var(--info)}
     .cat-other{background:var(--surface3);color:var(--muted)}
     .good{color:var(--good)}.warn{color:var(--warn)}.danger{color:var(--danger)}.muted{color:var(--muted)}
-    .mono{font-family:var(--mono);font-size:.76rem}
+    .mono{font-family:var(--mono);font-size:.82rem}
 
     /* health rows (Central-style segmented bar) */
     .hbar{height:6px;border-radius:3px;display:flex;overflow:hidden;background:var(--surface3)}
     .hbar span{display:block;height:100%}
     .hbar .p{background:var(--danger-dot)}.hbar .f{background:var(--warn-dot)}.hbar .g{background:var(--good)}
-    .hlegend{display:flex;gap:1rem;font-size:.72rem;color:var(--muted);margin:.4rem 0 .2rem}
+    .hlegend{display:flex;gap:1rem;font-size:.8rem;color:var(--muted);margin:.4rem 0 .2rem}
     .hlegend span{display:inline-flex;align-items:center;gap:.35rem}
-    .htable{width:100%;border-collapse:collapse;font-size:.84rem;margin-top:.4rem}
-    .htable th{font-size:.7rem;font-weight:600;color:var(--muted);text-align:left;padding:.35rem 0;border-bottom:1px solid var(--border)}
+    .htable{width:100%;border-collapse:collapse;font-size:.92rem;margin-top:.4rem}
+    .htable th{font-size:.78rem;font-weight:600;color:var(--muted);text-align:left;padding:.35rem 0;border-bottom:1px solid var(--border)}
     .htable td{padding:.55rem 0;border-bottom:1px solid var(--border);vertical-align:middle}
     .htable tr:last-child td{border-bottom:none}
     .htable td.n{text-align:right;width:4.5rem;font-variant-numeric:tabular-nums;font-weight:600}
@@ -1138,9 +1154,9 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     /* metric bars (SLE / top-N) */
     .mlist{display:flex;flex-direction:column;gap:.75rem}
     .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .75rem;align-items:baseline}
-    .mrow-l{font-size:.84rem;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .mrow-v{font-size:.84rem;font-weight:700;font-variant-numeric:tabular-nums}
-    .mrow-s{font-size:.72rem;color:var(--muted);grid-column:1/-1;margin-top:-.1rem}
+    .mrow-l{font-size:.92rem;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .mrow-v{font-size:.92rem;font-weight:700;font-variant-numeric:tabular-nums}
+    .mrow-s{font-size:.82rem;color:var(--muted);grid-column:1/-1;margin-top:-.1rem}
     .mbar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--surface3);overflow:hidden}
     .mbar span{display:block;height:100%;border-radius:3px;background:var(--good)}
     .mbar.warn span{background:var(--warn-dot)}.mbar.bad span{background:var(--danger-dot)}.mbar.info span{background:var(--info)}
@@ -1152,16 +1168,16 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
                       font:inherit;font-size:.82rem;padding:0 .7rem 0 2rem;outline:none}
     .tbl-filter input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
     .tbl-filter .ic{position:absolute;left:.6rem;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--muted)}
-    .tbl-count{font-size:.76rem;color:var(--muted);margin-left:auto}
+    .tbl-count{font-size:.82rem;color:var(--muted);margin-left:auto}
     .chips{display:flex;gap:.35rem;flex-wrap:wrap}
     .chip{height:28px;display:inline-flex;align-items:center;gap:.35rem;padding:0 .7rem;border-radius:14px;border:1px solid var(--border-strong);
-          background:var(--surface);color:var(--text2);font:600 .75rem var(--ui);cursor:pointer;text-decoration:none;white-space:nowrap}
+          background:var(--surface);color:var(--text2);font:600 .82rem var(--ui);cursor:pointer;text-decoration:none;white-space:nowrap}
     .chip:hover{border-color:var(--text2)}
     .chip.on{background:var(--text);border-color:var(--text);color:var(--surface)}
     .chip b{font-weight:700;opacity:.75}
     .table-wrap{overflow-x:auto;border-top:1px solid var(--border)}
-    table.t{width:100%;border-collapse:collapse;font-size:.83rem}
-    table.t thead th{position:sticky;top:0;background:var(--surface2);color:var(--muted);font-size:.72rem;font-weight:650;
+    table.t{width:100%;border-collapse:collapse;font-size:.9rem}
+    table.t thead th{position:sticky;top:0;background:var(--surface2);color:var(--muted);font-size:.78rem;font-weight:650;
                      text-align:left;padding:.55rem .9rem;border-bottom:1px solid var(--border);white-space:nowrap;user-select:none}
     table.t.sortable thead th{cursor:pointer}
     table.t.sortable thead th:hover{color:var(--text)}
@@ -1174,11 +1190,11 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     table.t td.c,table.t th.c{text-align:center}
     table.t td.r,table.t th.r{text-align:right}
     .dev-name{font-weight:600;color:var(--text)}
-    .dev-sub{font-family:var(--mono);font-size:.7rem;color:var(--muted);margin-top:1px}
-    .dev-vendor{font-size:.72rem;color:var(--muted);margin-top:1px}
+    .dev-sub{font-family:var(--mono);font-size:.78rem;color:var(--muted);margin-top:1px}
+    .dev-vendor{font-size:.8rem;color:var(--muted);margin-top:1px}
     .dev-link{color:var(--text);text-decoration:none}
     .dev-link:hover{color:var(--info);text-decoration:underline}
-    .ext-link{font-size:.76rem;font-weight:600;color:var(--info);text-decoration:none;white-space:nowrap}
+    .ext-link{font-size:.84rem;font-weight:600;color:var(--info);text-decoration:none;white-space:nowrap}
     .ext-link:hover{text-decoration:underline}
     .rssi{display:inline-flex;align-items:center;gap:.45rem;font-variant-numeric:tabular-nums;white-space:nowrap}
     .rssi-bars{display:inline-flex;align-items:flex-end;gap:2px;height:12px}
@@ -1198,16 +1214,16 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .ubar span{display:block;height:100%}
     .u-own{background:var(--info)}.u-obss{background:var(--violet)}.u-nw{background:var(--danger-dot)}.u-unk{background:var(--border-strong)}
     .notes{list-style:none;display:flex;flex-direction:column;gap:.4rem}
-    .notes li{font-size:.84rem;padding-left:1.1rem;position:relative}
+    .notes li{font-size:.92rem;padding-left:1.1rem;position:relative}
     .notes li::before{content:"";position:absolute;left:.1rem;top:.5rem;width:7px;height:7px;border-radius:50%;background:var(--warn-dot)}
-    .gen-badge{font-size:.68rem;font-weight:700;border-radius:4px;padding:.05rem .35rem;background:var(--surface3);color:var(--text2);white-space:nowrap}
+    .gen-badge{font-size:.74rem;font-weight:700;border-radius:4px;padding:.05rem .35rem;background:var(--surface3);color:var(--text2);white-space:nowrap}
     .gen-badge.g6,.gen-badge.g7{background:var(--good-soft);color:var(--good)}
     .gen-badge.legacy{background:var(--warn-soft);color:var(--warn)}
 
     /* pager */
     .pager{display:flex;align-items:center;gap:.4rem;justify-content:flex-end;padding:.7rem 1.1rem;border-top:1px solid var(--border);flex-wrap:wrap}
-    .pager-info{font-size:.76rem;color:var(--muted);margin-right:auto}
-    .pager-page{font-size:.76rem;color:var(--text2);padding:0 .3rem}
+    .pager-info{font-size:.82rem;color:var(--muted);margin-right:auto}
+    .pager-page{font-size:.82rem;color:var(--text2);padding:0 .3rem}
 
     /* sparkline overrides for generated SVGs (work in both themes) */
     .sparkline-wrap{margin-top:.7rem;border-top:1px solid var(--border);padding-top:.55rem}
@@ -1216,8 +1232,8 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .sparkline-svg path[stroke="#00b4d8"]{stroke:var(--info)}
     .sparkline-svg path[stroke="#3fb950"]{stroke:var(--good)}
     .sparkline-svg path[stroke="#d29922"]{stroke:var(--warn-dot)}
-    .sparkline-scale{font-size:.66rem;color:var(--muted);text-align:right;margin-bottom:2px}
-    .sparkline-legend{display:flex;gap:.8rem;align-items:center;margin-top:.3rem;font-size:.74rem;font-weight:600}
+    .sparkline-scale{font-size:.76rem;color:var(--muted);text-align:right;margin-bottom:2px}
+    .sparkline-legend{display:flex;gap:.8rem;align-items:center;margin-top:.3rem;font-size:.82rem;font-weight:600}
     .sparkline-legend span[style*="00b4d8"],.sparkline-rx{color:var(--info)!important}
     .sparkline-legend span[style*="d29922"]{color:var(--warn)!important}
     .sparkline-tx{color:var(--good)}
@@ -1231,11 +1247,11 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .drawer-h b{font-size:.95rem;display:flex;align-items:center;gap:.5rem}
     .drawer-h b .ic{color:var(--accent)}
     .ai-conversation{flex:1;overflow-y:auto;padding:1rem;display:flex;flex-direction:column;gap:.6rem}
-    .ai-hint{font-size:.8rem;color:var(--muted);line-height:1.5}
+    .ai-hint{font-size:.88rem;color:var(--muted);line-height:1.5}
     .ai-hint button{display:block;margin-top:.45rem;text-align:left;font:500 .8rem var(--ui);color:var(--text2);background:var(--surface2);
                     border:1px solid var(--border);border-radius:8px;padding:.45rem .65rem;cursor:pointer;width:100%}
     .ai-hint button:hover{border-color:var(--accent)}
-    .ai-msg{font-size:.84rem;line-height:1.5;padding:.55rem .75rem;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+    .ai-msg{font-size:.92rem;line-height:1.5;padding:.55rem .75rem;border-radius:10px;white-space:pre-wrap;word-break:break-word}
     .ai-msg-user{background:var(--accent);color:#fff;align-self:flex-end;max-width:88%}
     .ai-msg-ai{background:var(--surface2);border:1px solid var(--border);color:var(--text)}
     .ai-msg-error{background:var(--danger-soft);color:var(--danger)}
@@ -1249,6 +1265,26 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
 
     .scrim{position:fixed;inset:var(--top-h) 0 0 0;background:rgba(0,0,0,.3);z-index:240;display:none}
 
+
+    /* Overview: plain-language health list */
+    .hl{list-style:none;margin:0;padding:0}
+    .hl-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.1rem 1rem;align-items:center;padding:.6rem .55rem;border-bottom:1px solid var(--border)}
+    .hl-row:last-child{border-bottom:none}
+    .hl-row.bad{background:var(--danger-soft);border-radius:8px;border-bottom-color:transparent}
+    .hl-row.fair{background:var(--warn-soft);border-radius:8px;border-bottom-color:transparent}
+    .hl-name{display:inline-flex;align-items:center;gap:.6rem;font-size:.98rem;font-weight:600;text-decoration:none;color:var(--text)}
+    .hl-name:hover{color:var(--accent-ink)}
+    .hl-name .ic{color:var(--text2);width:18px;height:18px}
+    .hl-state{font-size:.95rem;font-weight:600;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:.45rem;justify-content:flex-end}
+    .hl-state.ok{color:var(--good)}
+    .hl-state .sep{color:var(--muted);font-weight:400}
+    .hl-why{grid-column:1/-1;font-size:.86rem;color:var(--text2);padding-left:1.75rem;line-height:1.4}
+    .ov-stats .stat-v{font-size:2.1rem}
+    .wan-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
+    .wan-metrics .stat-l{font-weight:600}
+    .wan-metrics .v{font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums;margin-top:.1rem}
+    .row-sub{font-size:.84rem;color:var(--muted);margin-top:2px}
+    .ev-count{font-size:.78rem;font-weight:700;color:var(--text2);background:var(--surface3);border-radius:10px;padding:.05rem .45rem;margin-left:.4rem;white-space:nowrap}
     @media (max-width:1200px){.c3,.c4,.c5{grid-column:span 6}.c7,.c8,.c9{grid-column:span 12}}
     @media (max-width:900px){
       :root,html.sb-collapsed{--sb-w:248px}
@@ -1684,38 +1720,38 @@ OVERVIEW_HTML = _page(r"""
 {% set wan_bad = wan_cards | selectattr('status_class', 'equalto', 'danger') | list | length %}
 {% set wan_warn = wan_cards | selectattr('status_class', 'equalto', 'warn') | list | length %}
 {% set wifi_fair = wifi_weak - wifi_poor %}
-<div class="stats stats-slim">
+<div class="stats ov-stats">
   {% if wan_cards %}
   <a class="stat" href="#internet">
     <div class="stat-l">{{ icon('globe') }} Internet</div>
-    <div class="stat-v {{ 'v-danger' if wan_bad else ('v-warn' if wan_warn else 'v-good') }}">{{ wan_cards | length - wan_bad }}<small>/{{ wan_cards | length }}</small></div>
-    <div class="stat-s">{% if wan_bad %}{{ wan_bad }} WAN down{% else %}WAN links online{% endif %}</div>
+    <div class="stat-v {{ 'v-danger' if wan_bad else ('v-warn' if wan_warn else 'v-good') }}">{{ wan_cards | length - wan_bad }}<small> of {{ wan_cards | length }}</small></div>
+    <div class="stat-s">{% if wan_bad %}<span class="danger">{{ wan_bad }} link{{ 's' if wan_bad != 1 }} down</span>{% else %}links up{% endif %}</div>
   </a>
   {% endif %}
   <a class="stat" href="/aps">
-    <div class="stat-l">{{ icon('ap') }} Access Points</div>
-    <div class="stat-v {{ 'v-good' if ap_up == ap_total else 'v-danger' }}">{{ ap_up }}<small>/{{ ap_total }}</small></div>
-    <div class="stat-s">online</div>
+    <div class="stat-l">{{ icon('ap') }} Access points</div>
+    <div class="stat-v {{ 'v-good' if ap_up == ap_total else 'v-danger' }}">{{ ap_up }}<small> of {{ ap_total }}</small></div>
+    <div class="stat-s">{% if ap_up < ap_total %}<span class="danger">{{ ap_total - ap_up }} offline</span>{% else %}online{% endif %}</div>
   </a>
   <a class="stat" href="/switches">
     <div class="stat-l">{{ icon('switch') }} Switches</div>
-    <div class="stat-v {{ 'v-good' if switch_up == switch_total else 'v-danger' }}">{{ switch_up }}<small>/{{ switch_total }}</small></div>
-    <div class="stat-s">online</div>
+    <div class="stat-v {{ 'v-good' if switch_up == switch_total else 'v-danger' }}">{{ switch_up }}<small> of {{ switch_total }}</small></div>
+    <div class="stat-s">{% if switch_up < switch_total %}<span class="danger">{{ switch_total - switch_up }} offline</span>{% else %}online{% endif %}</div>
   </a>
   <a class="stat" href="/wireless">
-    <div class="stat-l">{{ icon('wifi') }} Wireless Clients</div>
+    <div class="stat-l">{{ icon('wifi') }} Wi-Fi clients</div>
     <div class="stat-v">{{ wifi_count }}</div>
-    {% if spark_wireless %}<div class="stat-spark">{{ spark_wireless | safe }}</div>{% else %}<div class="stat-s">connected now</div>{% endif %}
+    <div class="stat-s">{% if wifi_weak %}<span class="warn">{{ wifi_weak }} on weak signal</span>{% else %}connected now{% endif %}</div>
   </a>
   <a class="stat" href="/wired">
-    <div class="stat-l">{{ icon('switch') }} Wired Clients</div>
+    <div class="stat-l">{{ icon('plug') }} Wired clients</div>
     <div class="stat-v">{{ wired_count }}</div>
-    {% if spark_wired %}<div class="stat-spark">{{ spark_wired | safe }}</div>{% else %}<div class="stat-s">connected now</div>{% endif %}
+    <div class="stat-s">connected now</div>
   </a>
   <a class="stat" href="/devices">
-    <div class="stat-l">{{ icon('devices') }} Devices Seen</div>
+    <div class="stat-l">{{ icon('devices') }} Devices seen</div>
     <div class="stat-v">{{ arp_total or dhcp_total }}</div>
-    <div class="stat-s">{% if gap_count %}<span class="warn">{{ gap_count }} unaccounted</span>{% else %}all accounted for{% endif %}</div>
+    <div class="stat-s">{% if gap_count %}<span class="warn">{{ gap_count }} not accounted for</span>{% else %}all accounted for{% endif %}</div>
   </a>
 </div>
 
@@ -1723,69 +1759,166 @@ OVERVIEW_HTML = _page(r"""
   <!-- Health -->
   <section class="card c6">
     <div class="card-h">
-      <div><div class="card-t">{{ icon('pulse') }} Health</div><div class="card-sub">Current state of infrastructure and clients</div></div>
+      <div><div class="card-t">{{ icon('pulse') }} Health</div><div class="card-sub">Everything the dashboard watches, right now</div></div>
     </div>
     <div class="card-b">
-      <div class="hlegend"><span><i class="dot danger"></i>Poor / offline</span><span><i class="dot warn"></i>Fair</span><span><i class="dot good"></i>Good</span></div>
-      {% macro hrow(href, ic, label, poor, fair, good, row='') -%}
+      {% macro hrow(href, ic, label, poor, fair, good, row='', bad_word='poor', noun='') -%}
       {% set tot = poor + fair + good %}
       {% set why = A.why.get(row, []) if row else [] %}
-      <tr>
-        <td><a href="{{ href }}"{% if why %} title="{{ why | join(' · ') }}"{% endif %}>{{ icon(ic) }} {{ label }}</a>{% if why %}<div class="h-why">{{ why[0] }}{% if why | length > 1 %} <span class="muted">+{{ why | length - 1 }} more</span>{% endif %}</div>{% endif %}</td>
-        <td class="bar"><div class="hbar">{% if tot %}<span class="p" style="width:{{ 100*poor/tot }}%"></span><span class="f" style="width:{{ 100*fair/tot }}%"></span><span class="g" style="width:{{ 100*good/tot }}%"></span>{% endif %}</div></td>
-        <td class="n {{ 'zero' if not poor }}"><i class="dot danger"></i>{{ poor }}</td>
-        <td class="n {{ 'zero' if not fair }}"><i class="dot warn"></i>{{ fair }}</td>
-        <td class="n {{ 'zero' if not good }}"><i class="dot good"></i>{{ good }}</td>
-      </tr>
+      <li class="hl-row {{ 'bad' if poor else ('fair' if fair else '') }}">
+        <a class="hl-name" href="{{ href }}">{{ icon(ic) }} {{ label }}</a>
+        {% if not tot %}
+        <span class="hl-state muted">no data</span>
+        {% elif not poor and not fair %}
+        <span class="hl-state ok"><i class="dot good"></i>{% if tot > 1 %}All {{ tot }}{{ ' ' ~ noun if noun }} OK{% else %}OK{% endif %}</span>
+        {% else %}
+        <span class="hl-state">
+          {% if poor %}<span class="danger"><i class="dot danger"></i> {{ poor }} {{ bad_word }}</span>{% endif %}
+          {% if poor and fair %}<span class="sep">·</span>{% endif %}
+          {% if fair %}<span class="warn"><i class="dot warn"></i> {{ fair }} fair</span>{% endif %}
+          {% if good %}<span class="sep">· {{ good }} OK</span>{% endif %}
+        </span>
+        {% endif %}
+        {% if why %}<div class="hl-why">{{ why[0] }}{% if why | length > 1 %} <span class="muted">(+{{ why | length - 1 }} more)</span>{% endif %}</div>{% endif %}
+      </li>
       {%- endmacro %}
-      <table class="htable">
-        <thead><tr><th>Type</th><th></th><th style="text-align:right">Poor</th><th style="text-align:right">Fair</th><th style="text-align:right">Good</th></tr></thead>
-        <tbody>
-          {% if wan_cards %}{{ hrow('#internet', 'globe', 'Internet (WAN)', wan_bad, wan_warn, wan_cards|length - wan_bad - wan_warn, 'wan') }}{% endif %}
-          {% set fws = ui_fw_summary() %}
-          {% if fws %}{{ hrow('/firewall', 'fw', 'Firewall services', fws[0], fws[1], fws[2], 'firewall') }}{% endif %}
-          {% set pvs = ui_pve_summary() %}
-          {% if pvs %}{{ hrow('/proxmox', 'server', 'Proxmox nodes', pvs[0], pvs[1], pvs[2], 'proxmox') }}{% endif %}
-          {% set pbss = ui_pbs_summary() %}
-          {% if pbss %}{{ hrow('/proxmox#backup-server', 'disk', 'Backup datastores', pbss[0], pbss[1], pbss[2], 'pbs') }}{% endif %}
-          {% set nass = ui_nas_summary() %}
-          {% if nass %}{{ hrow('/nas', 'disk', 'NAS disks & volumes', nass[0], nass[1], nass[2], 'nas') }}{% endif %}
-          {% set svcs = ui_svc_summary() %}
-          {% if svcs %}{{ hrow('/services', 'globe', 'Websites & ports', svcs[0], svcs[1], svcs[2], 'services') }}{% endif %}
-          {% set mls = ui_mail_summary() %}
-          {% if mls %}{{ hrow('/services', 'mail', 'Mail & newsletters', mls[0], mls[1], mls[2], 'mail') }}{% endif %}
-          {{ hrow('/aps', 'ap', 'Access points', ap_total - ap_up, 0, ap_up, 'aps') }}
-          {{ hrow('/switches', 'switch', 'Switches', switch_total - switch_up, 0, switch_up, 'switches') }}
-          {{ hrow('/wireless-health', 'wifi', 'Wireless clients', wifi_poor, wifi_fair, wifi_count - wifi_weak, 'wifi') }}
-          {{ hrow('/wired', 'devices', 'Wired clients', 0, 0, wired_count) }}
-        </tbody>
-      </table>
-      {% if wifi_weak %}
-      <div class="info-banner">{{ icon('info') }}<span>{{ wifi_weak }} wireless client{{ 's' if wifi_weak != 1 }} on weak signal ({{ wifi_fair }} fair, {{ wifi_poor }} poor). <a class="card-link" href="/wireless-health">See which ones ›</a></span></div>
-      {% endif %}
+      <ul class="hl">
+        {% if wan_cards %}{{ hrow('#internet', 'globe', 'Internet links', wan_bad, wan_warn, wan_cards|length - wan_bad - wan_warn, 'wan', 'down') }}{% endif %}
+        {% set fws = ui_fw_summary() %}
+        {% if fws %}{{ hrow('/firewall', 'fw', 'Firewall services', fws[0], fws[1], fws[2], 'firewall', 'stopped') }}{% endif %}
+        {% set pvs = ui_pve_summary() %}
+        {% if pvs %}{{ hrow('/proxmox', 'server', 'Proxmox nodes', pvs[0], pvs[1], pvs[2], 'proxmox', 'down') }}{% endif %}
+        {% set pbss = ui_pbs_summary() %}
+        {% if pbss %}{{ hrow('/proxmox#backup-server', 'disk', 'Backup storage', pbss[0], pbss[1], pbss[2], 'pbs') }}{% endif %}
+        {% set nass = ui_nas_summary() %}
+        {% if nass %}{{ hrow('/nas', 'disk', 'NAS disks and volumes', nass[0], nass[1], nass[2], 'nas') }}{% endif %}
+        {% set svcs = ui_svc_summary() %}
+        {% if svcs %}{{ hrow('/services', 'globe', 'Websites and ports', svcs[0], svcs[1], svcs[2], 'services', 'down') }}{% endif %}
+        {% set mls = ui_mail_summary() %}
+        {% if mls %}{{ hrow('/services', 'mail', 'Mail and newsletters', mls[0], mls[1], mls[2], 'mail') }}{% endif %}
+        {{ hrow('/aps', 'ap', 'Access points', ap_total - ap_up, 0, ap_up, 'aps', 'offline') }}
+        {{ hrow('/switches', 'switch', 'Switches', switch_total - switch_up, 0, switch_up, 'switches', 'offline') }}
+        {{ hrow('/wireless-health', 'wifi', 'Wi-Fi signal', wifi_poor, wifi_fair, wifi_count - wifi_weak, 'wifi', 'poor', 'clients') }}
+      </ul>
+      {% if wifi_weak %}<div class="info-banner">{{ icon('info') }}<span>{{ wifi_weak }} Wi-Fi client{{ 's are' if wifi_weak != 1 else ' is' }} on a weak signal. <a class="card-link" href="/wireless-health">See which ones ›</a></span></div>{% endif %}
     </div>
   </section>
 
   <!-- Wireless experience -->
   <section class="card c6">
     <div class="card-h">
-      <div><div class="card-t">{{ icon('wifi') }} Wireless Experience</div><div class="card-sub">Mist service levels · last 24 hours</div></div>
+      <div><div class="card-t">{{ icon('wifi') }} Wi-Fi experience</div><div class="card-sub">Mist service levels, last 24 hours (100% is perfect)</div></div>
       <div class="card-x"><a class="card-link" href="/wireless-health">WiFi health ›</a></div>
     </div>
     <div class="card-b">
       {% if sle_cards %}
-      <div class="mlist">
+      <div class="mlist" style="gap:.95rem">
         {% for s in sle_cards %}
         <div class="mrow">
           <span class="mrow-l">{{ s.label }}</span>
           <span class="mrow-v {{ 'good' if s.tier == 'good' else ('warn' if s.tier == 'warn' else 'danger') }}">{{ s.success }}%</span>
           <div class="mbar {{ '' if s.tier == 'good' else ('warn' if s.tier == 'warn' else 'bad') }}"><span style="width:{{ s.success }}%"></span></div>
-          {% if s.top_classifier and s.success < 100 %}<span class="mrow-s">Top issue: {{ s.top_classifier.name }} ({{ s.top_classifier.impact }}% of impact)</span>{% endif %}
+          {% if s.top_classifier and s.success < 100 %}<span class="mrow-s">Main cause: {{ s.top_classifier.name }}</span>{% endif %}
         </div>
         {% endfor %}
       </div>
       {% else %}
       <div class="empty">{{ icon('wifi') }}No service-level data from Mist yet.</div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<!-- Internet -->
+<div class="grid" id="internet">
+  {% for w in wan_cards %}
+  {% set nodata = (w.delay or '—') in ('~', '—', '') and not w.sparkline %}
+  <section class="card {{ 'c6' if wan_cards|length > 1 else 'c12' }}">
+    <div class="card-h">
+      <div>
+        <div class="card-t">{{ icon('globe') }} {{ w.name }}
+          {% if w.type == 'primary' %}<span class="pill pill-info">Primary</span>{% elif w.type == 'backup' %}<span class="pill pill-warn">Backup</span>{% endif %}
+        </div>
+        <div class="card-sub">{% if w.ip and w.ip != '—' %}WAN IP {{ w.ip }} · {% endif %}gateway {{ w.gateway or '—' }}{% if w.device %} · {{ w.device }}{% endif %}</div>
+      </div>
+      <div class="card-x">
+        <span class="status"><i class="dot {{ w.status_class }}"></i>{{ w.status_label | capitalize }}</span>
+        <a class="ext-link" href="{{ opnsense_url }}" target="_blank" rel="noopener">OPNsense {{ ext() }}</a>
+      </div>
+    </div>
+    <div class="card-b">
+      {% if nodata %}
+      <div class="note">OPNsense isn't measuring latency on this gateway, so there are no numbers to show.</div>
+      {% else %}
+      <div class="wan-metrics">
+        {% for lbl, v in [('Latency', w.delay), ('Jitter', w.stddev), ('Packet loss', w.loss)] %}
+        <div><div class="stat-l">{{ lbl }}</div><div class="v">{{ (v | replace(' %', '%')) if v and v != '~' else '—' }}</div></div>
+        {% endfor %}
+      </div>
+      {% if w.sparkline %}{{ w.sparkline | safe }}{% endif %}
+      {% if w.quality_sparkline %}{{ w.quality_sparkline | safe }}{% endif %}
+      {% endif %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+
+<div class="grid">
+  <!-- Client issues -->
+  <section class="card c6">
+    <div class="card-h">
+      <div><div class="card-t">{{ icon('alert') }} Connection failures</div><div class="card-sub">{{ '{:,}'.format(client_fail_total) }} in the last 24 hours, by cause</div></div>
+      <div class="card-x"><a class="card-link" href="/client-issues">All issues ›</a></div>
+    </div>
+    <div class="card-b">
+      {% if client_fail_total %}
+      {% set maxn = client_fail_summary.values() | max %}
+      {% set CAT = {'assoc': 'Joining Wi-Fi', 'auth': 'Password / sign-in', 'dhcp': 'Getting an address (DHCP)', 'dns': 'Name lookups (DNS)', 'roam': 'Moving between APs', 'arp': 'Address conflicts (ARP)'} %}
+      <div class="mlist" style="gap:.7rem">
+        {% for cat, n in client_fail_summary | dictsort(by='value', reverse=true) %}
+        <a class="mrow" href="/client-issues?cat={{ cat }}" style="text-decoration:none;color:inherit">
+          <span class="mrow-l">{{ CAT.get(cat, cat | capitalize) }}</span>
+          <span class="mrow-v">{{ '{:,}'.format(n) }}</span>
+          <div class="mbar {{ 'bad' if cat == 'auth' else ('warn' if cat in ('dns','dhcp') else 'info') }}"><span style="width:{{ [100*n/maxn, 2] | max }}%"></span></div>
+        </a>
+        {% endfor %}
+      </div>
+      {% set worst = ui_top_failing(ui_all_failures(), 3) %}
+      {% if worst %}
+      <div class="stat-l" style="margin:1.1rem 0 .45rem">Devices with the most failures</div>
+      <div class="chips">{% for w, n in worst %}<a class="chip" href="/client-issues?q={{ w | urlencode }}">{{ w }} <b>{{ '{:,}'.format(n) }}</b></a>{% endfor %}</div>
+      {% endif %}
+      {% else %}
+      <div class="empty">{{ icon('check') }}No connection failures in the last 24 hours.</div>
+      {% endif %}
+    </div>
+    {% if client_failures %}
+    <div class="card-foot"><span>Latest: <b>{{ client_failures[0].label }}</b> · {{ client_failures[0].hostname or client_failures[0].ip or client_failures[0].mac }}</span><span>{{ client_failures[0].timestamp | ts_ago }}</span></div>
+    {% endif %}
+  </section>
+
+  <!-- Recent activity -->
+  {% set acts = ui_recent_activity(6) %}
+  <section class="card c6">
+    <div class="card-h">
+      <div><div class="card-t">{{ icon('clock') }} Recent activity</div><div class="card-sub">Changes and alerts on the network (repeats grouped)</div></div>
+      <div class="card-x"><a class="card-link" href="/events">All events ›</a></div>
+    </div>
+    <div class="card-b flush">
+      {% if acts %}
+      <table class="t">
+        <tbody>
+          {% for e in acts %}
+          <tr>
+            <td style="width:1%"><i class="dot {{ 'danger' if e.severity == 'crit' else ('warn' if e.severity == 'warn' else 'info') }}"></i></td>
+            <td style="padding-left:0">{{ e.message }}{% if e.count > 1 %}<span class="ev-count" title="Logged {{ e.count }} times recently">×{{ e.count }}</span>{% endif %}</td>
+            <td class="r muted" style="white-space:nowrap">{{ e.ts | event_ago }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty">{{ icon('clock') }}Nothing yet. Changes appear here as they are detected.</div>
       {% endif %}
     </div>
   </section>
@@ -1797,26 +1930,26 @@ OVERVIEW_HTML = _page(r"""
 <div class="grid">
   <section class="card c6">
     <div class="card-h">
-      <div><div class="card-t">{{ icon('ap') }} Wi-Fi radios</div><div class="card-sub">How busy each band's channels are right now</div></div>
+      <div><div class="card-t">{{ icon('ap') }} Wi-Fi channels</div><div class="card-sub">How busy the busiest radio on each band is</div></div>
       <div class="card-x"><a class="card-link" href="/aps">Radios ›</a></div>
     </div>
     <div class="card-b">
-      <div class="mlist">
+      <div class="mlist" style="gap:.95rem">
         {% for b in rf.bands %}
         <div class="mrow">
-          <span class="mrow-l">{{ b.label }} <span class="muted" style="font-weight:400">· {{ b.clients }} client{{ 's' if b.clients != 1 }} on {{ b.radios }} radio{{ 's' if b.radios != 1 }}</span></span>
-          <span class="mrow-v {{ b.tier }}">{{ b.max }}%</span>
+          <span class="mrow-l">{{ b.label }}</span>
+          <span class="mrow-v {{ b.tier }}">{{ b.max }}% busy</span>
           <div class="mbar {{ '' if b.tier == 'good' else ('warn' if b.tier == 'warn' else 'bad') }}"><span style="width:{{ [b.max or 0, 1] | max }}%"></span></div>
-          <span class="mrow-s">Busiest radio {{ b.max }}% · average {{ b.avg }}%</span>
+          <span class="mrow-s">{{ b.clients }} client{{ 's' if b.clients != 1 }} on {{ b.radios }} radio{{ 's' if b.radios != 1 }} · average {{ b.avg }}% busy</span>
         </div>
         {% endfor %}
       </div>
-      {% if rf.overlaps %}<div class="info-banner">{{ icon('info') }}<span>{{ rf.overlaps | length }} channel{{ 's are' if rf.overlaps|length != 1 else ' is' }} shared by neighbouring APs: {% for o in rf.overlaps %}{{ o.aps | join(' & ') }} on {{ o.band }} ch {{ o.channel }}{{ '; ' if not loop.last }}{% endfor %}.</span></div>{% endif %}
+      {% if rf.overlaps %}<div class="info-banner">{{ icon('info') }}<span>Neighbouring APs sharing a channel: {% for o in rf.overlaps %}<b>{{ o.aps | join(' & ') }}</b> ({{ o.band }} ch {{ o.channel }}){{ '; ' if not loop.last }}{% endfor %}.</span></div>{% endif %}
     </div>
   </section>
   <section class="card c6">
     <div class="card-h">
-      <div><div class="card-t">{{ icon('alert') }} Worst links</div><div class="card-sub">Clients retrying the most transmissions</div></div>
+      <div><div class="card-t">{{ icon('alert') }} Weakest Wi-Fi links</div><div class="card-sub">Devices that have to resend the most data</div></div>
       <div class="card-x"><a class="card-link" href="/wireless-health">WiFi health ›</a></div>
     </div>
     <div class="card-b flush">
@@ -1824,103 +1957,12 @@ OVERVIEW_HTML = _page(r"""
       <table class="t"><tbody>
         {% for w in wl %}
         <tr>
-          <td><div class="dev-name">{{ w.name }}</div><div class="dev-sub">{{ ui_band(w.band) }} · {{ w.ap }}</div></td>
-          <td class="r mono muted">{{ (w.rssi ~ ' dBm') if w.rssi is not none else '' }}</td>
-          <td class="r" style="width:1%;white-space:nowrap"><span class="{{ w.retry_tier }}" style="font-weight:700">{{ w.retry }}%</span> <span class="muted" style="font-size:.72rem">retries</span></td>
+          <td><div class="dev-name">{{ w.name }}</div><div class="row-sub">{{ w.ap }} · {{ ui_band(w.band) }}{% if w.rssi is not none %} · signal {{ w.rssi }} dBm{% endif %}</div></td>
+          <td class="r" style="width:1%;white-space:nowrap"><span class="{{ w.retry_tier }}" style="font-weight:700;font-size:1rem">{{ w.retry }}%</span> <span class="muted">resent</span></td>
         </tr>
         {% endfor %}
       </tbody></table>
-      {% else %}<div class="empty">Not enough traffic yet to measure retries.</div>{% endif %}
-    </div>
-  </section>
-</div>
-
-<!-- Internet -->
-<div class="grid" id="internet">
-  {% for w in wan_cards %}
-  <section class="card {{ 'c6' if wan_cards|length > 1 else 'c12' }}">
-    <div class="card-h">
-      <div>
-        <div class="card-t">{{ icon('globe') }} {{ w.name }}
-          {% if w.type == 'primary' %}<span class="pill pill-info">Primary</span>{% elif w.type == 'backup' %}<span class="pill pill-warn">Backup</span>{% endif %}
-        </div>
-        <div class="card-sub">{{ w.device or '—' }} · gateway {{ w.gateway or '—' }}</div>
-      </div>
-      <div class="card-x">
-        <span class="status"><i class="dot {{ w.status_class }}"></i>{{ w.status_label }}</span>
-        <a class="ext-link" href="{{ opnsense_url }}" target="_blank" rel="noopener">OPNsense {{ ext() }}</a>
-      </div>
-    </div>
-    <div class="card-b">
-      <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin-bottom:0">
-        <div><div class="stat-l">Latency</div><div class="mrow-v" style="font-size:1.05rem">{{ w.delay or '—' }}</div></div>
-        <div><div class="stat-l">Jitter</div><div class="mrow-v" style="font-size:1.05rem">{{ w.stddev or '—' }}</div></div>
-        <div><div class="stat-l">Loss</div><div class="mrow-v" style="font-size:1.05rem">{{ w.loss or '—' }}</div></div>
-        <div><div class="stat-l">WAN IP</div><div class="mono" style="margin-top:.2rem">{{ w.ip or '—' }}</div></div>
-      </div>
-      {% if w.sparkline %}{{ w.sparkline | safe }}{% endif %}
-      {% if w.quality_sparkline %}{{ w.quality_sparkline | safe }}{% endif %}
-    </div>
-  </section>
-  {% endfor %}
-</div>
-
-<div class="grid">
-  <!-- Client issues -->
-  <section class="card c6">
-    <div class="card-h">
-      <div><div class="card-t">{{ icon('alert') }} Client Issues</div><div class="card-sub">{{ '{:,}'.format(client_fail_total) }} connection failures · last 24 hours</div></div>
-      <div class="card-x"><a class="card-link" href="/client-issues">All issues ›</a></div>
-    </div>
-    <div class="card-b">
-      {% if client_fail_total %}
-      {% set maxn = client_fail_summary.values() | max %}
-      <div class="stat-l" style="margin-bottom:.5rem">By failure type</div>
-      <div class="mlist" style="gap:.55rem">
-        {% for cat, n in client_fail_summary | dictsort(by='value', reverse=true) %}
-        <a class="mrow" href="/client-issues?cat={{ cat }}" style="text-decoration:none">
-          <span class="mrow-l">{{ cat | upper if cat in ('dns','dhcp','arp') else cat | capitalize }}</span>
-          <span class="mrow-v">{{ '{:,}'.format(n) }}</span>
-          <div class="mbar {{ 'bad' if cat == 'auth' else ('warn' if cat in ('dns','dhcp') else 'info') }}"><span style="width:{{ [100*n/maxn, 2] | max }}%"></span></div>
-        </a>
-        {% endfor %}
-      </div>
-      {% set worst = ui_top_failing(ui_all_failures(), 3) %}
-      {% if worst %}
-      <div class="stat-l" style="margin:1rem 0 .4rem">Most affected devices</div>
-      <div class="chips">{% for w, n in worst %}<a class="chip" href="/client-issues?q={{ w | urlencode }}">{{ w }} <b>{{ '{:,}'.format(n) }}</b></a>{% endfor %}</div>
-      {% endif %}
-      {% else %}
-      <div class="empty">{{ icon('check') }}No client connection failures in the last 24 hours.</div>
-      {% endif %}
-    </div>
-    {% if client_failures %}
-    <div class="card-foot"><span>Latest: <b>{{ client_failures[0].label }}</b> · {{ client_failures[0].hostname or client_failures[0].ip or client_failures[0].mac }}</span><span>{{ client_failures[0].timestamp | ts_ago }}</span></div>
-    {% endif %}
-  </section>
-
-  <!-- Recent activity -->
-  <section class="card c6">
-    <div class="card-h">
-      <div><div class="card-t">{{ icon('clock') }} Recent Activity</div><div class="card-sub">Infrastructure changes and alerts · client failures are under Client Issues</div></div>
-      <div class="card-x"><a class="card-link" href="/events">All events ›</a></div>
-    </div>
-    <div class="card-b flush">
-      {% if recent_events %}
-      <table class="t">
-        <tbody>
-          {% for e in recent_events %}
-          <tr>
-            <td style="width:1%"><i class="dot {{ 'danger' if e.severity == 'crit' else ('warn' if e.severity == 'warn' else 'info') }}"></i></td>
-            <td style="padding-left:0">{{ e.message }}</td>
-            <td class="r muted" style="white-space:nowrap;font-size:.76rem">{{ e.ts | event_ago }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      {% else %}
-      <div class="empty">{{ icon('clock') }}No events yet. Changes appear here as they are detected.</div>
-      {% endif %}
+      {% else %}<div class="empty">Not enough traffic yet to measure.</div>{% endif %}
     </div>
   </section>
 </div>
@@ -1929,20 +1971,21 @@ OVERVIEW_HTML = _page(r"""
   <!-- Switches -->
   <section class="card c12">
     <div class="card-h">
-      <div><div class="card-t">{{ icon('switch') }} Switches</div><div class="card-sub">{{ switch_total }} total</div></div>
+      <div><div class="card-t">{{ icon('switch') }} Switches</div><div class="card-sub">{{ switch_up }} of {{ switch_total }} online</div></div>
       <div class="card-x"><a class="card-link" href="/switches">Ports ›</a></div>
     </div>
     <div class="card-b flush">
       <div class="table-wrap">
         <table class="t">
-          <thead><tr><th>Status</th><th>Name</th><th>Model</th><th>Serial</th></tr></thead>
+          <thead><tr><th>Status</th><th>Name</th><th>Model</th><th>IP address</th><th>Managed by</th></tr></thead>
           <tbody>
             {% for sw in switches %}
             <tr>
-              <td style="width:1%;white-space:nowrap"><span class="status"><i class="dot {{ 'good' if sw.status == 'Up' else 'danger' }}"></i>{{ sw.status }}</span></td>
+              <td style="width:1%;white-space:nowrap"><span class="status"><i class="dot {{ 'good' if sw.status == 'Up' else 'danger' }}"></i>{{ 'Online' if sw.status == 'Up' else 'Offline' }}</span></td>
               <td><span class="dev-name">{{ sw.name or sw.serial }}</span></td>
               <td class="muted">{{ sw.model }}</td>
-              <td class="mono muted">{{ sw.serial }}</td>
+              <td>{{ sw.ip_address or '—' }}</td>
+              <td class="muted">{{ 'Mist' if sw.source == 'mist' else 'Central' }}</td>
             </tr>
             {% endfor %}
           </tbody>
