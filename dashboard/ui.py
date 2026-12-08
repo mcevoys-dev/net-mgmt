@@ -436,7 +436,7 @@ def switches_view(g):
                 "errors": int((_num(p.get("rx_errors")) or 0) + (_num(p.get("tx_errors")) or 0)),
                 "devices": devs,
             })
-        ports.sort(key=lambda x: [int(t) if t.isdigit() else t for t in str(x["port"]).replace("/", " ").split()])
+        ports.sort(key=_port_key)
         mem_free = _num(det.get("mem_free", sw.get("mem_free")))
         up_ports = [p for p in ports if p["up"]]
         out.append({
@@ -669,6 +669,13 @@ FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 <g fill="#fff"><rect x="11" y="5" width="10" height="7" rx="2"/><circle cx="7.5" cy="23.5" r="3.2"/><circle cx="16" cy="23.5" r="3.2"/><circle cx="24.5" cy="23.5" r="3.2"/></g>
 {dot}</svg>"""
 FAVICON_DOTS = {"danger": "#e5484d", "warn": "#f2b01e"}
+
+
+def _port_key(p):
+    """Sort 1/1/2 before 1/1/10; names such as lag1 go after numbered ports
+    (Mist lists those too), without comparing a number with a word."""
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t)
+            for t in str(p["port"]).replace("/", " ").split()]
 
 
 def group_events(events, n=6, window=60):

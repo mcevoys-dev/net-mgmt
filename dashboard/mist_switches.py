@@ -173,7 +173,8 @@ def fetch(get, site_id):
     ports = {s["serial"]: [] for s in switches}
     for p in _search(get, f"/sites/{site_id}/stats/ports/search", {"type": "switch"}):
         sw = by_mac.get(_plain(p.get("mac")))
-        if sw:
+        # The out-of-band management interface is not a switch port.
+        if sw and str(p.get("port_id") or "").lower() not in ("mgmt", "vme", "em0", "fxp0"):
             ports[sw["serial"]].append(_central_port(p))
 
     clients = [_central_client(c, by_mac)
