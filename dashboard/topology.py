@@ -31,8 +31,12 @@ EXTRA_SWITCH_UPLINKS = {}
 PRIMARY_GATEWAYS = set()
 
 
+def _plain_mac(m):
+    return (m or "").replace(":", "").replace("-", "").lower()
+
+
 def build_topology(opnsense, switches, aps, clients=None, include_clients=False,
-                   wired_clients=None, include_wired=False):
+                   wired_clients=None, include_wired=False, ports=None):
     """
     Returns a tree:
     {
@@ -40,7 +44,13 @@ def build_topology(opnsense, switches, aps, clients=None, include_clients=False,
       "children":[ ... same shape ... ]
     }
     types: wan | router | switch | ap | client
+
+    ports: {switch serial: [port dicts]} in the Central-style shape that
+    mist_switches produces (port_number, is_uplink, neighbor). Used to find
+    switch-to-switch links from LLDP and to leave out "wired clients" that
+    are really the next hop up an uplink (the firewall, another switch).
     """
+    ports = ports or {}
     clients = clients or []
 
     gateways = (opnsense or {}).get("gateways", [])
@@ -122,12 +132,41 @@ def build_topology(opnsense, switches, aps, clients=None, include_clients=False,
         }
         switch_nodes[_norm(name)] = node
 
-    # Parent each switch: to its upstream switch if an uplink hint exists and
-    # that upstream is known, otherwise directly to the router.
+    def find_switch(text):
+        """Hint text matches a switch by exact name, else as part of a name."""
+        t = _norm(text)
+        if not t:
+            return None
+        if t in switch_nodes:
+            return switch_nodes[t]
+        hits = [n for k, n in switch_nodes.items() if t in k]
+        return hits[0] if len(hits) == 1 else None
+
+    # Switch-to-switch links seen by LLDP (Mist reports each port's
+    # neighbour). The switch that also has an uplink toward the firewall is
+    # the upstream one.
+    by_serial = {_norm(n["meta"]["serial"]): (k, n) for k, n in switch_nodes.items()}
+    lldp_parent = {}
+    for serial, plist in ports.items():
+        here = by_serial.get(_norm(serial))
+        if not here:
+            continue
+        has_uplink = any(p.get("is_uplink") and _norm(p.get("neighbor")) not in switch_nodes
+                         for p in plist)
+        for p in plist:
+            nb = _norm(p.get("neighbor"))
+            if has_uplink and nb in switch_nodes and nb != here[0]:
+                lldp_parent.setdefault(nb, here[1]["label"])
+
+    # Parent each switch: to its upstream switch from the config hint, else
+    # from LLDP, otherwise directly to the router.
     for nname, node in switch_nodes.items():
-        up_name = EXTRA_SWITCH_UPLINKS.get(nname)
-        parent = switch_nodes.get(_norm(up_name)) if up_name else None
+        up_name = EXTRA_SWITCH_UPLINKS.get(nname) or lldp_parent.get(nname)
+        parent = find_switch(up_name) if up_name else None
+        if parent is node:
+            parent = None
         if parent is not None:
+            up_name = parent["label"]
             node["meta"]["uplink_switch"] = up_name
             parent["children"].append(node)
         else:
@@ -210,10 +249,22 @@ def build_topology(opnsense, switches, aps, clients=None, include_clients=False,
             ser = node["meta"].get("serial", "")
             if ser:
                 sw_by_serial[_norm(ser)] = node
+        # Not wired clients: our own APs and switches (drawn as their own
+        # nodes), and whatever sits on an uplink port (the firewall, or the
+        # other switch), which Mist's wired-client list includes.
+        infra_macs = {_plain_mac(m) for m in ap_nodes}
+        infra_macs |= {_plain_mac(sw.get("macaddr")) for sw in (switches or [])}
+        uplink_ports = {(_norm(ser), p.get("port_number"))
+                        for ser, plist in ports.items() for p in plist
+                        if p.get("is_uplink") or _norm(p.get("neighbor")) in switch_nodes}
         for c in (wired_clients or []):
             serial = _norm(c.get("associated_device", ""))
             parent = sw_by_serial.get(serial)
             if parent is None:
+                continue
+            if (_plain_mac(c.get("macaddr")) in infra_macs
+                    or _norm(c.get("name")) in switch_nodes
+                    or (serial, c.get("interface_port")) in uplink_ports):
                 continue
             mac = c.get("macaddr", "")
             parent["children"].append({

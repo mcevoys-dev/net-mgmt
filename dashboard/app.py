@@ -1772,6 +1772,7 @@ def topology_page():
         include_clients=True,   # JS filters client visibility via the toggle
         wired_clients=central.get("clients", []),
         include_wired=True,     # JS filters wired visibility via the toggle
+        ports=central.get("mist_ports"),
     )
     return render_template_string(TOPOLOGY_HTML,
         title="Topology",
@@ -1792,6 +1793,7 @@ def api_topology():
         mist.get("aps", []),
         mist.get("clients", []),
         include_clients=inc,
+        ports=central.get("mist_ports"),
     )
     return jsonify({"tree": tree, "stats": topology_mod.topology_stats(tree)})
 
