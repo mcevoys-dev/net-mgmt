@@ -1642,11 +1642,26 @@ def devices():
     gap = build_gap(d)
     gap_macs = {norm_mac(g["mac"]) for g in gap["gap_devices"]}
     gap_vendors = {norm_mac(g["mac"]): g.get("vendor", "") for g in gap["gap_devices"]}
+    # Names for static-IP devices (no DHCP lease) from what the switches and
+    # Mist call them; vendor from the local OUI database when arp-scan has none.
+    central = d.get("central", {})
+    known_names = {}
+    for c in central.get("clients", []) + central.get("infra_wired", []):
+        n = c.get("hostname") or c.get("name") or ""
+        if n and n.lower() != (c.get("macaddr") or "").lower():
+            known_names[norm_mac(c.get("macaddr"))] = n
+    for c in mist.get("clients", []):
+        if c.get("hostname"):
+            known_names.setdefault(norm_mac(c.get("mac")), c["hostname"])
     for h in hosts:
         nm = norm_mac(h.get("mac", ""))
         h["unaccounted"] = nm in gap_macs
         if h["unaccounted"] and not h.get("vendor"):
             h["vendor"] = gap_vendors.get(nm, "")
+        if not h.get("hostname"):
+            h["hostname"] = known_names.get(nm, "")
+        if not h.get("vendor") or h["vendor"].startswith("(Unknown"):
+            h["vendor"] = mac_vendor(h.get("mac", "").upper()) or h.get("vendor", "")
     gap_count = len(gap_macs)
 
     last_scanned = _arp_cache.get("last_scanned")
@@ -1655,15 +1670,17 @@ def devices():
     else:
         last_scanned = "pending..."
 
-    # Source reconciliation: union devices across ARP/Mist/Central, flag mismatches
-    central = d.get("central", {})
+    # Source reconciliation: union devices across ARP/Mist/switches, flag
+    # mismatches. Gear Mist lists as wired (firewall, controller) counts as
+    # infrastructure, not as a wired client.
     recon = reconcile_mod.reconcile(
         _arp_cache.get("hosts", []),
         mist.get("clients", []),
-        central.get("clients", []) + central.get("infra_wired", []),
+        central.get("clients", []),
         mist.get("aps", []),
         switches=central.get("switches", []),
-        extra_infra_macs=EXTRA_INFRA_MACS,
+        extra_infra_macs=list(EXTRA_INFRA_MACS)
+                         + [c.get("macaddr") for c in central.get("infra_wired", [])],
         self_mac=SELF_MAC,
     )
 

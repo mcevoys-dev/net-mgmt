@@ -86,7 +86,10 @@ def reconcile(arp_hosts, mist_clients, central_wired, mist_aps,
     arp_only = [r for r in rows if r["in_arp"] and not r["in_wireless"]
                 and not r["in_wired"] and not r["is_infra"]]
     mist_not_arp = [r for r in rows if r["in_wireless"] and not r["in_arp"]]
-    central_not_arp = [r for r in rows if r["in_wired"] and not r["in_arp"]]
+    # arp-scan never sees the machine it runs on, so leave this host out.
+    self_n = _norm(self_mac) if self_mac else ""
+    central_not_arp = [r for r in rows if r["in_wired"] and not r["in_arp"]
+                       and _norm(r["mac"]) != self_n]
     double = [r for r in rows if r["in_wireless"] and r["in_wired"]]
 
     summary = {

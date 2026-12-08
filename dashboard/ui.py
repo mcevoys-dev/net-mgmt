@@ -2233,7 +2233,7 @@ DEVICES_HTML = _page(r"""
   <div class="stat"><div class="stat-l">{{ icon('devices') }} Unique devices</div><div class="stat-v">{{ recon_summary.total_union }}</div><div class="stat-s">across all sources</div></div>
   <div class="stat"><div class="stat-l">{{ icon('search') }} ARP scan</div><div class="stat-v">{{ recon_summary.in_arp }}</div><div class="stat-s">{{ static_count }} static IPs</div></div>
   <div class="stat"><div class="stat-l">{{ icon('wifi') }} Mist wireless</div><div class="stat-v v-info">{{ recon_summary.in_wireless }}</div></div>
-  <div class="stat"><div class="stat-l">{{ icon('switch') }} Central wired</div><div class="stat-v v-good">{{ recon_summary.in_wired }}</div></div>
+  <div class="stat"><div class="stat-l">{{ icon('switch') }} Wired</div><div class="stat-v v-good">{{ recon_summary.in_wired }}</div></div>
   <div class="stat"><div class="stat-l">{{ icon('ap') }} Infrastructure</div><div class="stat-v">{{ recon_summary.infra }}</div></div>
 </div>
 
@@ -2244,7 +2244,7 @@ DEVICES_HTML = _page(r"""
       <tbody>
         <tr><td>In the ARP scan but <b>no source claims them</b> (the gap)</td><td class="n {{ 'danger' if recon_summary.arp_only else 'zero' }}">{{ recon_summary.arp_only }}</td></tr>
         <tr><td>Mist sees but ARP missed <span class="muted">(client didn't answer the ARP probe)</span></td><td class="n {{ 'warn' if recon_summary.mist_not_arp else 'zero' }}">{{ recon_summary.mist_not_arp }}</td></tr>
-        <tr><td>Central sees but ARP missed</td><td class="n {{ 'warn' if recon_summary.central_not_arp else 'zero' }}">{{ recon_summary.central_not_arp }}</td></tr>
+        <tr><td>Switches see but ARP missed</td><td class="n {{ 'warn' if recon_summary.central_not_arp else 'zero' }}">{{ recon_summary.central_not_arp }}</td></tr>
         <tr><td>Counted as <b>both</b> wireless and wired</td><td class="n {{ 'danger' if recon_summary.double_counted else 'zero' }}">{{ recon_summary.double_counted }}</td></tr>
       </tbody>
     </table>
