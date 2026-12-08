@@ -559,7 +559,7 @@ def firewall_summary(g):
     if not v or not v.get("services"):
         return None
     fair = int(bool((v.get("firmware") or {}).get("update_available"))) + int((v["health"].get("disk_pct") or 0) >= 85)
-    running = sum(1 for x in v["services"] if x["running"])
+    running = sum(1 for x in v["services"] if x["running"] and not x.get("ignored"))
     return (len(v["stopped"]), fair, running)
 
 
@@ -2047,8 +2047,8 @@ WIRELESS_HTML = _page(_RSSI + r"""
         {% set q = ui_cq(c) %}
         <tr data-tags="band-{{ (c.band or '') | replace(' ', '') }}{{ ' weak' if c.rssi_class in ('warn', 'danger') }}{{ ' retry' if q.retry_tier == 'danger' }}{{ ' legacy' if q.proto in ('n', 'g', 'a', 'b') }}">
           <td>
-            <div class="dev-name">{% if c.client_url %}<a href="{{ c.client_url }}" target="_blank" rel="noopener" class="dev-link">{{ c.hostname or c.mac }}</a>{% else %}{{ c.hostname or c.mac }}{% endif %}</div>
-            <div class="dev-sub">{{ c.mac }}</div>
+            <div class="dev-name">{% if c.client_url %}<a href="{{ c.client_url }}" target="_blank" rel="noopener" class="dev-link">{{ c.hostname or c.mac_display or c.mac }}</a>{% else %}{{ c.hostname or c.mac_display or c.mac }}{% endif %}</div>
+            {% if c.hostname %}<div class="dev-sub">{{ c.mac_display or c.mac }}</div>{% endif %}
             {% if c.vendor %}<div class="dev-vendor">{{ c.vendor }}</div>{% endif %}
           </td>
           <td class="mono">{{ c.ip or "—" }}</td>
@@ -2129,7 +2129,7 @@ APS_HTML = _page(r"""
   {% endfor %}
   <div class="stat"><div class="stat-l">{{ icon('switch') }} PoE used</div>
     {% if h.poe_used_total is not none %}<div class="stat-v">{{ h.poe_used_total }}<small> W</small></div><div class="stat-s">measured by the switches · {{ h.poe_req_total }} W requested</div>
-    {% else %}<div class="stat-v">—</div><div class="stat-s">{{ h.poe_req_total }} W requested · measured draw loads from Central shortly</div>{% endif %}</div>
+    {% else %}<div class="stat-v">—</div><div class="stat-s">{{ h.poe_req_total }} W requested · measured draw loads from the switches shortly</div>{% endif %}</div>
   <div class="stat"><div class="stat-l">{{ icon('check') }} Firmware</div>
     <div class="stat-v {{ 'v-good' if h.firmware|length == 1 else 'v-warn' }}" style="font-size:1.2rem;margin-top:.55rem">{{ h.firmware[0][0] if h.firmware else '—' }}</div>
     <div class="stat-s">{{ 'all APs match' if h.firmware|length == 1 else (h.firmware|length) ~ ' versions running' }}</div></div>
@@ -2314,7 +2314,7 @@ DEVICES_HTML = _page(r"""
 
 
 GAP_HTML = _page(r"""
-{% call page_head('Unaccounted Devices', counts.gap ~ ' of ' ~ counts.total_arp ~ ' devices on the wire are not claimed by Mist or Central') %}
+{% call page_head('Unaccounted Devices', counts.gap ~ ' of ' ~ counts.total_arp ~ ' devices on the wire are not claimed by Mist or the switches') %}
   <a class="btn" href="/devices">{{ icon('devices', 'ic ic-sm') }} All devices</a>
 {% endcall %}
 <div class="stats">
@@ -2347,7 +2347,7 @@ GAP_HTML = _page(r"""
     </table>
   </div>
   {% else %}
-  <div class="empty">{{ icon('check') }}Everything on the network is accounted for by Mist or Central.</div>
+  <div class="empty">{{ icon('check') }}Everything on the network is accounted for by Mist or the switches.</div>
   {% endif %}
 </section>
 """)
@@ -2970,7 +2970,7 @@ FIREWALL_HTML = _page(r"""
 <div class="grid">
   <section class="card c5">
     <div class="card-h"><div><div class="card-t">{{ icon('check') }} Services</div>
-      <div class="card-sub">{{ v.services | selectattr('running') | list | length }} of {{ v.services | rejectattr('ignored') | list | length }} running{% set ign = v.services | selectattr('ignored') | list | length %}{% if ign %} · {{ ign }} ignored{% endif %}{% if h.boottime %} · booted {{ h.boottime }}{% endif %}</div></div></div>
+      <div class="card-sub">{{ v.services | rejectattr('ignored') | selectattr('running') | list | length }} of {{ v.services | rejectattr('ignored') | list | length }} running{% set ign = v.services | selectattr('ignored') | list | length %}{% if ign %} · {{ ign }} ignored{% endif %}{% if h.boottime %} · booted {{ h.boottime }}{% endif %}</div></div></div>
     <div class="card-b flush">
       {% if v.services %}
       <table class="t"><tbody>

@@ -68,6 +68,14 @@ def is_failure(etype):
     return etype in FAILURE_TYPES
 
 
+def is_band_steer(ev):
+    """Mist denies a dual-band client on 2.4 GHz to push it to 5 GHz; the
+    client then joins on 5 GHz. That is band steering working, not a
+    failed sign-in, so it is not counted."""
+    return (ev.get("type") == "MARVIS_EVENT_CLIENT_AUTH_DENIED"
+            and "bandsteer" in str(ev.get("text", "")).lower())
+
+
 def _norm_mac(m):
     return (m or "").replace(":", "").replace("-", "").replace(".", "").lower()
 
@@ -129,7 +137,7 @@ def fetch_failures(session, base_url, token, site_id,
             break
 
         for ev in data.get("results", []):
-            if is_failure(ev.get("type", "")):
+            if is_failure(ev.get("type", "")) and not is_band_steer(ev):
                 failures.append(normalize_event(ev))
 
         pages += 1

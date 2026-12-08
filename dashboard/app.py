@@ -1049,8 +1049,14 @@ def fmt_uptime(s):
     mo, d = divmod(d + w * 7, 30)
     return f"{mo}mo {d}d" if d else f"{mo}mo"
 
+def _colon_mac(m):
+    """aabbccddeeff -> aa:bb:cc:dd:ee:ff (Mist sends client MACs bare)."""
+    h = (m or "").replace(":", "").replace("-", "").lower()
+    return ":".join(h[i:i + 2] for i in range(0, 12, 2)) if len(h) == 12 else (m or "")
+
 def band_label(b):
-    return {"5": "5 GHz", "2.4": "2.4 GHz", "6": "6 GHz"}.get(str(b), b or "—")
+    # Mist sends "24" for 2.4 GHz
+    return {"5": "5 GHz", "24": "2.4 GHz", "2.4": "2.4 GHz", "6": "6 GHz"}.get(str(b), b or "—")
 
 def rssi_class(r):
     if r is None: return "muted"
@@ -1124,6 +1130,7 @@ def enrich_wireless_clients(clients, aps):
         out.append({
             **c,
             "hostname": c.get("hostname") or c.get("username") or "",
+            "mac_display": _colon_mac(c.get("mac", "")),
             "ip": c.get("ip", ""),
             "band": band_label(c.get("band", "")),
             "rssi_class": rc,
