@@ -401,7 +401,12 @@ def switches_view(g):
 
     # who is on each port: wired clients (Central) and APs (Mist LLDP)
     attached = {}
+    # Mist lists its own APs among the wired clients too; they are added
+    # below from the AP list, so skip them here to avoid showing each twice.
+    ap_macs = {(a.get("mac") or "").replace(":", "").lower() for a in d.get("mist", {}).get("aps", [])}
     for c in central.get("clients", []):
+        if (c.get("macaddr") or "").replace(":", "").replace("-", "").lower() in ap_macs:
+            continue
         key = (c.get("associated_device_name") or "", c.get("interface_port") or "")
         attached.setdefault(key, []).append({
             "kind": "client", "name": c.get("name") or c.get("hostname") or c.get("macaddr"),
@@ -413,6 +418,7 @@ def switches_view(g):
             "kind": "ap", "name": ap.get("name") or ap.get("mac"), "ip": ap.get("ip"), "mac": ap.get("mac")})
 
     out, fw = [], Counter()
+    switch_names = {sw.get("name") for sw in central.get("switches", []) if sw.get("name")}
     for sw in central.get("switches", []):
         serial, name = sw.get("serial"), sw.get("name") or sw.get("serial")
         entry = cache.get(serial, {})
@@ -435,14 +441,14 @@ def switches_view(g):
                         and not is_lag(pn),
                 "half": up and (p.get("duplex_mode") or "").lower() == "half" and not is_lag(pn),
                 "poe": (p.get("poe_state") or "").lower() == "up", "poe_w": poe_w,
-                "vlan": p.get("vlan"), "mode": p.get("mode"), "uplink": p.get("is_uplink"),
+                "vlan": p.get("vlan"), "mode": p.get("mode"), "uplink": p.get("is_uplink") or p.get("neighbor") in switch_names,
                 "down_reason": p.get("intf_state_down_reason"), "phy": p.get("phy_type"),
                 "errors": int((_num(p.get("rx_errors")) or 0) + (_num(p.get("tx_errors")) or 0)),
                 "devices": devs,
             })
         ports.sort(key=_port_key)
         mem_free = _num(det.get("mem_free", sw.get("mem_free")))
-        up_ports = [p for p in ports if p["up"]]
+        up_ports = [p for p in ports if p["up"] and not is_lag(p["port"])]
         out.append({
             "name": name, "serial": serial, "model": det.get("model") or sw.get("model"),
             "status": det.get("status") or sw.get("status"), "ip": det.get("ip_address") or sw.get("ip_address"),
@@ -452,7 +458,7 @@ def switches_view(g):
             "poe_w": _num(det.get("poe_consumption")), "fan": det.get("fan_speed"),
             "temp": None if str(det.get("temperature")) in ("None", "", "0") else det.get("temperature"),
             "clients": det.get("total_clients"), "health": det.get("nae_aggr_status"),
-            "ports": ports, "ports_up": len(up_ports), "ports_total": len(ports),
+            "ports": ports, "ports_up": len(up_ports), "ports_total": len([p for p in ports if not is_lag(p["port"])]),
             "slow": [p for p in ports if p["slow"]], "half": [p for p in ports if p["half"]],
             "error": entry.get("error"), "rebooted": bool(_uptime_now(det)) and _uptime_now(det) < 86400,
             "source": "Mist" if sw.get("source") == "mist" else "Central",

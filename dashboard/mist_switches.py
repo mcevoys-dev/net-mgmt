@@ -127,18 +127,34 @@ def _central_port(p):
     lag = is_lag(port_id)
     if lag:
         duplex = None
+    # Mist reports xcvr_part_number "RJ45" on every copper port, so use the
+    # media type to tell copper from optics.
+    media = (p.get("media_type") or "").lower()
+    if lag:
+        phy = "LAG"
+    elif media:
+        phy = "RJ45" if media == "copper" else "SFP"
+    else:
+        phy = "SFP" if xcvr and str(xcvr).upper() != "RJ45" else "RJ45"
+    vlans = p.get("vlan_ids")
+    if isinstance(vlans, list) and vlans:
+        vlan = vlans[0] if len(vlans) == 1 else ", ".join(str(v) for v in vlans)
+    else:
+        vlan = p.get("vlan") or p.get("port_vlan")
+    mode = p.get("port_mode")
+    power = _num(p.get("power_draw"))
     return {
         "port_number": port_id,
         "status": "Up" if up else "Down",
         "admin_state": "Down" if p.get("disabled") else "Up",
         "speed": speed if up else None,
         "duplex_mode": duplex if up else None,
-        "power_consumption": _num(p.get("power_draw")),
+        "power_consumption": round(power, 1) if power is not None else None,
         "poe_state": "Up" if poe_on else "Down",
-        "vlan": p.get("vlan") or p.get("port_vlan"),
-        "mode": p.get("port_mode"),
+        "vlan": vlan,
+        "mode": mode.capitalize() if isinstance(mode, str) else mode,   # Central's spelling
         "is_uplink": bool(p.get("uplink")) or p.get("port_usage") == "uplink",
-        "phy_type": "LAG" if lag else ("SFP" if xcvr else "RJ45"),
+        "phy_type": phy,
         "intf_state_down_reason": None,
         # Mist has error counters Central does not; kept for later use.
         "rx_errors": p.get("rx_errors"), "tx_errors": p.get("tx_errors"),
