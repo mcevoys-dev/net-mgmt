@@ -798,6 +798,34 @@ def install(app, g):
     app.add_url_rule("/attention/snooze", "attention_snooze", attention_snooze, methods=["POST"])
     app.add_url_rule("/attention/unsnooze", "attention_unsnooze", attention_unsnooze, methods=["POST"])
 
+    # Recommendations: suggested improvements, on the Overview and their own page.
+    import recommendations
+    rec_state = attention.State(data_path(cfg, "recommendations.json"))
+
+    def recs_page():
+        return render_template_string(RECS_HTML, title="Recommendations", active="recs",
+                                      last_updated=g["last_updated_str"](), R=recommendations.view(g, rec_state))
+
+    def recs_hide():
+        _same_origin()
+        key = (request.form.get("key") or "")[:40]
+        try:
+            days = int(request.form.get("days") or 0)
+        except ValueError:
+            days = 0
+        if key and days in recommendations.HIDE_DAYS:
+            rec_state.snooze(key, days, request.form.get("text") or "")
+        return redirect("/recommendations")
+
+    def recs_unhide():
+        _same_origin()
+        rec_state.unsnooze((request.form.get("key") or "")[:40])
+        return redirect("/recommendations#hidden")
+
+    app.add_url_rule("/recommendations", "recs_page", recs_page)
+    app.add_url_rule("/recommendations/hide", "recs_hide", recs_hide, methods=["POST"])
+    app.add_url_rule("/recommendations/unhide", "recs_unhide", recs_unhide, methods=["POST"])
+
     def favicon():
         from flask import Response
         colour = FAVICON_DOTS.get(request.args.get("s", ""))
@@ -880,6 +908,7 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
 {%- set NAV = [
   ('Monitor', [
     ('home', '/', 'Overview', 'home', none),
+    ('recs', '/recommendations', 'Recommendations', 'spark', none),
     ('events', '/events', 'Events', 'clock', none),
     ('firewall', '/firewall', 'Firewall', 'fw', none),
     ('proxmox', '/proxmox', 'Proxmox', 'server', none),
@@ -1102,6 +1131,18 @@ BASE_HTML = r"""{%- macro page_head(title, sub='') -%}
     .stats-slim .stat-s{font-size:.8rem}
     .stats-slim .stat-spark{margin-top:.25rem;height:18px}
     .att{margin-bottom:1rem;border-left:4px solid var(--good)}
+    .rec-card{margin-bottom:.8rem}
+    .rec-card .card-b{padding-top:0}
+    .rec-head{display:flex;gap:.7rem;align-items:flex-start;padding:.9rem 1.1rem .4rem}
+    .rec-title{font-size:1.02rem;font-weight:650;color:var(--text);flex:1;min-width:0}
+    .rec-why{color:var(--text2);font-size:.93rem;margin:.2rem 0 .5rem}
+    .rec-do{font-size:.93rem;color:var(--text);margin:0 0 .4rem}
+    .rec-do b{color:var(--text)}
+    .rec-items{margin:.3rem 0 .2rem 1.1rem;padding:0;font-size:.86rem;color:var(--text2)}
+    .rec-items li{margin:.1rem 0}
+    .imp-high{background:var(--danger-soft);color:var(--danger)}
+    .imp-medium{background:var(--warn-soft);color:var(--warn)}
+    .imp-low{background:var(--info-soft);color:var(--info)}
     .att.att-warn{border-left-color:var(--warn-dot)}
     .att.att-crit{border-left-color:var(--danger-dot)}
     .att-list{list-style:none;margin:0;padding:0}
@@ -2928,6 +2969,64 @@ SWITCHES_HTML = _page(r"""
 
 
 # ── Firewall ─────────────────────────────────────────────────────────────────
+
+RECS_HTML = _page(r"""
+{% call page_head('Recommendations', (R.recs | length) ~ ' suggestion' ~ ('s' if R.recs | length != 1 else '') ~ ' to make the network more reliable, faster or safer · worked out from live data') %}{% endcall %}
+{% macro hide_menu(r) -%}
+<details class="att-act att-menu">
+  <summary class="btn btn-sm" title="Hide this recommendation">Hide</summary>
+  <form method="post" action="/recommendations/hide">
+    <input type="hidden" name="key" value="{{ r.key }}"><input type="hidden" name="text" value="{{ r.title }}">
+    {% for d in R.hide_days %}<button class="att-opt" type="submit" name="days" value="{{ d }}">for {{ 'a year' if d == 365 else d ~ ' days' }}</button>{% endfor %}
+  </form>
+</details>
+{%- endmacro %}
+{% if R.areas | length > 1 %}
+<div class="chips" style="margin-bottom:1rem" id="rec-chips">
+  <button class="chip on" data-area="">All</button>
+  {% for a, label, n in R.areas %}<button class="chip" data-area="{{ a }}">{{ label }} <span class="muted">{{ n }}</span></button>{% endfor %}
+</div>
+{% endif %}
+{% if not R.recs %}
+<section class="card"><div class="att-clear">{{ icon('check') }}<span><b>Nothing to suggest.</b> Every check passed.</span></div></section>
+{% endif %}
+{% for r in R.recs %}
+<section class="card rec-card" id="{{ r.key }}" data-area="{{ r.area }}">
+  <div class="rec-head">
+    <span class="pill imp-{{ r.impact }}" title="Impact">{{ r.impact }}</span>
+    <div class="rec-title">{{ r.title }}<div class="att-meta" style="font-weight:400"><a href="{{ r.href }}">{{ r.area_label }} ›</a></div></div>
+    {{ hide_menu(r) }}
+  </div>
+  <div class="card-b">
+    <p class="rec-why">{{ r.why }}</p>
+    {% if r.examples %}<ul class="rec-items">{% for x in r.examples %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    <p class="rec-do"><b>What to do:</b> {{ r.action }}</p>
+  </div>
+</section>
+{% endfor %}
+{% if R.hidden %}
+<section class="card" id="hidden">
+  <details><summary class="card-h" style="cursor:pointer"><span class="card-t">{{ R.hidden | length }} hidden</span></summary>
+  <ul class="att-list">{% for r in R.hidden %}
+    <li class="att-row"><span class="pill imp-{{ r.impact }}">{{ r.impact }}</span>
+      <div class="att-main"><div class="att-text">{{ r.title }}</div><div class="att-meta">{{ r.area_label }} · hidden until {{ r.until | local_time('%-d %b %Y') }}</div></div>
+      <form method="post" action="/recommendations/unhide" class="att-act"><input type="hidden" name="key" value="{{ r.key }}"><button class="btn btn-sm" type="submit">Show again</button></form></li>
+  {% endfor %}</ul></details>
+</section>
+{% endif %}
+<script>
+(() => {
+  const chips = document.querySelectorAll('#rec-chips .chip');
+  chips.forEach(c => c.addEventListener('click', () => {
+    chips.forEach(x => x.classList.toggle('on', x === c));
+    document.querySelectorAll('.rec-card').forEach(card => {
+      card.style.display = (!c.dataset.area || card.dataset.area === c.dataset.area) ? '' : 'none';
+    });
+  }));
+})();
+</script>
+""")
+
 
 FIREWALL_HTML = _page(r"""
 {% if not v %}
