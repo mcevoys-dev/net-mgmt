@@ -323,6 +323,39 @@ def ap_health(aps, port_power=None):
 SWITCH_POLL_SECONDS = 300
 _sw_cache = {"by_serial": {}, "fetched": None, "error": None}
 _sw_lock = threading.Lock()
+
+# Port error counts can be "reset" from the dashboard. The switch's own
+# counters are never touched (the dashboard only reads); instead the count at
+# the time of the reset is kept as a zero point in data_dir, and the pages show
+# errors since then. If the switch clears its counters itself (restart), the
+# raw count drops below the zero point and the raw count is used again.
+_err_base = {"path": None, "data": None}
+_err_lock = threading.Lock()
+
+
+def _err_baselines(g):
+    import json
+    from settings import data_path
+    with _err_lock:
+        if _err_base["data"] is None:
+            _err_base["path"] = data_path(g["CFG"], "port_error_baselines.json")
+            try:
+                _err_base["data"] = json.loads(_err_base["path"].read_text())
+            except (OSError, ValueError):
+                _err_base["data"] = {}
+        return dict(_err_base["data"])
+
+
+def reset_port_errors(g, serial, counts):
+    """counts: {port: current raw error count}. Records them as the new zero."""
+    import json
+    _err_baselines(g)
+    with _err_lock:
+        for port, n in counts.items():
+            _err_base["data"][f"{serial}|{port}"] = {"count": int(n), "at": time.time()}
+        tmp = _err_base["path"].with_suffix(".tmp")
+        tmp.write_text(json.dumps(_err_base["data"], indent=1))
+        tmp.replace(_err_base["path"])
 _sw_started = False
 
 
@@ -391,6 +424,13 @@ def _speed_label(mbps):
     return f"{n / 1000:g} Gbps" if n >= 1000 else f"{n:g} Mbps"
 
 
+def _errors_since(base, raw):
+    """Errors since the last reset from the dashboard (see _err_baselines)."""
+    if base and raw >= base.get("count", 0):
+        return {"errors": raw - base["count"], "errors_total": raw, "reset_at": base.get("at")}
+    return {"errors": raw, "errors_total": raw, "reset_at": None}
+
+
 def switches_view(g):
     """Switch health + port table, joined with who is plugged into each port."""
     d = g["get_data"]()
@@ -419,6 +459,7 @@ def switches_view(g):
 
     out, fw = [], Counter()
     switch_names = {sw.get("name") for sw in central.get("switches", []) if sw.get("name")}
+    err_base = _err_baselines(g) if g.get("CFG") is not None else {}
     for sw in central.get("switches", []):
         serial, name = sw.get("serial"), sw.get("name") or sw.get("serial")
         entry = cache.get(serial, {})
@@ -443,7 +484,8 @@ def switches_view(g):
                 "poe": (p.get("poe_state") or "").lower() == "up", "poe_w": poe_w,
                 "vlan": p.get("vlan"), "mode": p.get("mode"), "uplink": p.get("is_uplink") or p.get("neighbor") in switch_names,
                 "down_reason": p.get("intf_state_down_reason"), "phy": p.get("phy_type"),
-                "errors": int((_num(p.get("rx_errors")) or 0) + (_num(p.get("tx_errors")) or 0)),
+                **_errors_since(err_base.get(f"{serial}|{pn}"),
+                                int((_num(p.get("rx_errors")) or 0) + (_num(p.get("tx_errors")) or 0))),
                 "devices": devs,
             })
         ports.sort(key=_port_key)
@@ -822,6 +864,19 @@ def install(app, g):
         rec_state.unsnooze((request.form.get("key") or "")[:40])
         return redirect("/recommendations#hidden")
 
+    def reset_errors():
+        _same_origin()
+        serial, port = (request.form.get("serial") or "")[:64], (request.form.get("port") or "")[:32]
+        sw = next((s for s in switches_view(g)["switches"] if s["serial"] == serial), None)
+        if sw:
+            counts = {p["port"]: p["errors_total"] for p in sw["ports"]
+                      if (p["port"] == port if port else p["errors"])}
+            if counts:
+                reset_port_errors(g, serial, counts)
+        back = request.form.get("back")
+        return redirect(back if back in ("/switches", "/recommendations") else "/switches")
+
+    app.add_url_rule("/switches/reset-errors", "reset_errors", reset_errors, methods=["POST"])
     app.add_url_rule("/recommendations", "recs_page", recs_page)
     app.add_url_rule("/recommendations/hide", "recs_hide", recs_hide, methods=["POST"])
     app.add_url_rule("/recommendations/unhide", "recs_unhide", recs_unhide, methods=["POST"])
@@ -2881,22 +2936,24 @@ SWITCHES_HTML = _page(r"""
 <div class="info-banner" style="margin:0 0 1rem">{{ icon('info') }}<span>Fetching port details; this page fills in within a minute of the dashboard starting.{% if v.error %} Last error: {{ v.error }}{% endif %}</span></div>
 {% endif %}
 
-{% set notes = [] %}
+{% set notes = [] %}{% set errs = [] %}
 {% if v.firmware | length > 1 %}{% set _ = notes.append('The switches run different firmware: ' ~ (v.firmware | join(' and ')) ~ '.') %}{% endif %}
 {% for sw in v.switches %}
   {% if sw.rebooted %}{% set _ = notes.append(sw.name ~ ' restarted ' ~ (sw.uptime | duration) ~ ' ago.') %}{% endif %}
   {% for p in sw.half %}{% set _ = notes.append(sw.name ~ ' port ' ~ p.port ~ ' is running half duplex.') %}{% endfor %}
   {% if sw.error %}{% set _ = notes.append(sw.name ~ ': could not read port details (' ~ sw.error ~ ').') %}{% endif %}
-  {% for p in sw.errored %}{% set _ = notes.append(sw.name ~ ' port ' ~ p.port ~ ' has ' ~ p.errors ~ ' receive/transmit errors (often a bad cable or connector).') %}{% endfor %}
+  {% for p in sw.errored %}{% set _ = errs.append((sw, p)) %}{% endfor %}
 {% endfor %}
 {% set slow = [] %}
 {% for sw in v.switches %}{% for p in sw.slow %}{% set _ = slow.append((sw.name, p)) %}{% endfor %}{% endfor %}
 {% if slow %}{% set _ = notes.append('slow') %}{% endif %}
-{% if notes %}
+{% if notes or errs %}
 <section class="card" style="margin-bottom:1rem">
   <div class="card-h"><div><div class="card-t">{{ icon('info') }} Worth a look</div></div></div>
   <div class="card-b" style="padding-top:.4rem"><ul class="notes">
     {% for n in notes if n != 'slow' %}<li>{{ n }}</li>{% endfor %}
+    {% for sw, p in errs %}<li>{{ sw.name }} port {{ p.port }}{% if p.devices %} ({{ p.devices | map(attribute='name') | join(', ') }}){% endif %} has {{ '{:,}'.format(p.errors) }} receive/transmit error{{ 's' if p.errors != 1 }}{% if p.reset_at %} since the count was reset {{ p.reset_at | ts_ago }}{% endif %} (often a bad cable or connector).
+      <form method="post" action="/switches/reset-errors" style="display:inline"><input type="hidden" name="serial" value="{{ sw.serial }}"><input type="hidden" name="port" value="{{ p.port }}"><input type="hidden" name="back" value="/switches"><button class="btn btn-sm" type="submit" title="Count errors from now on. The switch's own counters are not changed.">Reset count</button></form></li>{% endfor %}
     {% if slow %}<li>{{ slow | length }} port{{ 's are' if slow | length != 1 else ' is' }} linked at 100 Mbps or less. That is normal for small devices such as alarm panels, phone adapters and cameras; check any that should be gigabit (a damaged cable often drops a link to 100 Mbps):
       <div class="chips" style="margin-top:.45rem">{% for sw_name, p in slow %}<span class="chip" style="cursor:default" title="{{ sw_name }} {{ p.port }} · {{ p.speed_label }}"><span class="mono">{{ p.port }}</span> {{ (p.devices | map(attribute='name') | join(', ')) or 'unknown device' }}{% if v.switches | length > 1 %} <b>{{ sw_name.split('-')[0] }}</b>{% endif %}</span>{% endfor %}</div></li>{% endif %}
   </ul></div>
@@ -3001,6 +3058,7 @@ RECS_HTML = _page(r"""
     <p class="rec-why">{{ r.why }}</p>
     {% if r.examples %}<ul class="rec-items">{% for x in r.examples %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
     <p class="rec-do"><b>What to do:</b> {{ r.action }}</p>
+    {% if r.reset %}<form method="post" action="/switches/reset-errors" style="margin:.2rem 0 .3rem"><input type="hidden" name="serial" value="{{ r.reset.serial }}"><input type="hidden" name="port" value="{{ r.reset.port }}"><input type="hidden" name="back" value="/recommendations"><button class="btn btn-sm" type="submit" title="Count errors from now on. The switch's own counters are not changed.">Reset error count</button> <span class="muted" style="font-size:.84rem">after replacing the cable, so only new errors count</span></form>{% endif %}
   </div>
 </section>
 {% endfor %}

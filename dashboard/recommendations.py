@@ -38,16 +38,27 @@ _GIGABIT_VENDORS = ("hewlett", "hp inc", "intel", "dell", "lenovo", "apple", "sy
                     "qnap", "raspberry", "microsoft")
 
 
-def _rec(area, impact, title, why, action, key=None, items=None):
+def _rec(area, impact, title, why, action, key=None, items=None, reset=None):
     label, href = AREAS[area]
     k = hashlib.sha1(f"{area}|{key or re.sub(r'[0-9.]+', '#', title.lower())}".encode()).hexdigest()[:12]
     return {"area": area, "area_label": label, "href": href, "impact": impact, "title": title,
-            "why": why, "action": action, "examples": items or [], "key": k}
+            "why": why, "action": action, "examples": items or [], "key": k, "reset": reset}
 
 
 def _names(xs, n=6):
     xs = [x for x in xs if x]
     return ", ".join(xs[:n]) + (f" and {len(xs) - n} more" if len(xs) > n else "")
+
+
+def _ago(ts):
+    s = max(0, time.time() - (ts or 0))
+    if s < 60:
+        return "just now"
+    if s < 3600:
+        return f"{int(s // 60)} min ago"
+    if s < 86400:
+        return f"{int(s // 3600)} h ago"
+    return f"{int(s // 86400)} days ago"
 
 
 def _colon(m):
@@ -217,10 +228,13 @@ def switches(g, d):
             out.append(_rec(
                 "switches", "medium", f"Replace the cable on {sw['name']} port {p['port']}",
                 f"Port {p['port']}{(' (' + dev + ')') if dev else ''} has {p['errors']:,} receive/transmit "
-                "errors. Errors on one port almost always mean a damaged cable, a loose connector or a failing "
+                f"error{'s' if p['errors'] != 1 else ''}"
+                + (f" since the count was reset {_ago(p['reset_at'])}" if p.get("reset_at") else "")
+                + ". Errors on one port almost always mean a damaged cable, a loose connector or a failing "
                 "network port on the device.",
-                "Swap the patch cable first; if the errors keep climbing, try another switch port, then the "
-                "device's own network port.", key=f"errors|{sw['name']}|{p['port']}"))
+                "Swap the patch cable first, then reset the error count below. If new errors appear, try "
+                "another switch port, then the device's own network port.",
+                key=f"errors|{sw['name']}|{p['port']}", reset={"serial": sw["serial"], "port": p["port"]}))
 
         slow = []
         for p in sw["slow"]:
