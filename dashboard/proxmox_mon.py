@@ -67,6 +67,74 @@ def _eff(s):
     return s.get("written") if s.get("written") is not None else s.get("used")
 
 
+
+_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def _field_step(f, size):
+    """How many units apart a calendar field fires: '*' -> 1, '*/n' or
+    'a/n' -> n, '3' -> size (once per cycle), '1,13' -> largest gap."""
+    f = f.strip()
+    if f == "*":
+        return 1
+    if "/" in f:
+        try:
+            return max(1, int(f.split("/", 1)[1]))
+        except ValueError:
+            return 1
+    try:
+        vals = sorted({int(x) for x in f.split(",")})
+    except ValueError:
+        return size
+    if len(vals) == 1:
+        return size
+    return max([b - a for a, b in zip(vals, vals[1:])] + [size - vals[-1] + vals[0]])
+
+
+def _day_gap(spec):
+    """Largest gap in days between the weekdays in 'sun', 'mon..fri', 'sat,sun'."""
+    days = set()
+    for part in spec.lower().split(","):
+        if ".." in part:
+            a, b = (x[:3] for x in part.split("..", 1))
+            if a in _DAYS and b in _DAYS:
+                i, j = _DAYS.index(a), _DAYS.index(b)
+                days.update(_DAYS[k % 7] for k in range(i, i + (j - i) % 7 + 1))
+        elif part[:3] in _DAYS:
+            days.add(part[:3])
+    if not days:
+        return 1
+    idx = sorted(_DAYS.index(d) for d in days)
+    return max([b - a for a, b in zip(idx, idx[1:])] + [7 - idx[-1] + idx[0]])
+
+
+def sched_interval(sched):
+    """Seconds between runs of a Proxmox calendar event, such as '*/15'
+    (every 15 min), '*:07' (hourly), '*/2:00' (every 2 h), '01:00' (daily),
+    'sun 01:00' (weekly) or 'mon..fri 02:30'. Used to decide when a
+    replication job is late; errs on the long side when unsure."""
+    s = (sched or "").strip().lower()
+    named = {"minutely": 60, "hourly": 3600, "daily": 86400, "weekly": 604800,
+             "monthly": 31 * 86400, "yearly": 366 * 86400, "annually": 366 * 86400}
+    if s in named:
+        return named[s]
+    day_gap = 1
+    parts = s.split()
+    if parts and parts[0][:3] in _DAYS:
+        day_gap = _day_gap(parts.pop(0))
+    time = parts[-1] if parts else "*"
+    if ":" in time:
+        hour, minute = time.split(":")[:2]
+        if hour.strip() == "*" or "/" in hour:
+            return _field_step(hour, 24) * 3600 if hour.strip() != "*" else _field_step(minute, 60) * 60
+        hours = _field_step(hour, 24)
+        return 86400 * day_gap if hours >= 24 else hours * 3600
+    # No colon: a minute field on its own ('*/15', '30', '0,30').
+    if day_gap > 1:
+        return 86400 * day_gap
+    return _field_step(time, 60) * 60
+
+
 class ProxmoxMonitor:
     def __init__(self, hosts, token_reader, verify_tls=False, poll_seconds=60,
                  backup_scan_seconds=900, backup_max_age_hours=26, storage_warn_pct=85,
@@ -215,10 +283,7 @@ class ProxmoxMonitor:
             try:
                 for j in self.get(f"/nodes/{n}/replication") or []:
                     sched = j.get("schedule") or "*/15"
-                    try:
-                        interval = int(sched.split("/")[1]) * 60 if sched.startswith("*/") else 3600
-                    except (IndexError, ValueError):
-                        interval = 3600
+                    interval = sched_interval(sched)
                     age = now - j["last_sync"] if j.get("last_sync") else None
                     repl.append({
                         "id": j.get("id"), "guest": j.get("guest"), "name": j.get("comment") or str(j.get("guest")),
