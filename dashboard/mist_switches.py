@@ -56,6 +56,12 @@ def _search(get, path, params=None, page=1000, max_pages=20):
     return out
 
 
+def is_lag(port):
+    """Logical link-aggregation interface (lag1 on AOS-CX, ae0 on Junos)."""
+    p = str(port or "").lower()
+    return p.startswith(("lag", "ae", "trk", "port-channel")) and p[-1:].isdigit()
+
+
 def _switch_status(st):
     s = (st or "").lower()
     return "Up" if s in ("connected", "up", "online") else ("Down" if s else "")
@@ -116,6 +122,11 @@ def _central_port(p):
         poe_on = (_num(p.get("power_draw")) or 0) > 0
     xcvr = p.get("xcvr_part_number") or p.get("xcvr_model")
     port_id = p.get("port_id") or ""
+    # A LAG is a logical interface: AOS-CX telemetry reports it as half
+    # duplex, which is meaningless. Its member ports carry the real duplex.
+    lag = is_lag(port_id)
+    if lag:
+        duplex = None
     return {
         "port_number": port_id,
         "status": "Up" if up else "Down",
@@ -127,7 +138,7 @@ def _central_port(p):
         "vlan": p.get("vlan") or p.get("port_vlan"),
         "mode": p.get("port_mode"),
         "is_uplink": bool(p.get("uplink")) or p.get("port_usage") == "uplink",
-        "phy_type": "SFP" if xcvr else "RJ45",
+        "phy_type": "LAG" if lag else ("SFP" if xcvr else "RJ45"),
         "intf_state_down_reason": None,
         # Mist has error counters Central does not; kept for later use.
         "rx_errors": p.get("rx_errors"), "tx_errors": p.get("tx_errors"),

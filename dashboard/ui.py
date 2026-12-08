@@ -16,6 +16,7 @@ from math import ceil
 from urllib.parse import urlencode
 
 import ui_infra
+from mist_switches import is_lag
 
 LOCAL_TZ = timezone.utc   # replaced from site.timezone by install()
 
@@ -428,8 +429,11 @@ def switches_view(g):
                 "port": pn, "up": up, "admin_up": (p.get("admin_state") or "").lower() == "up",
                 "speed": speed, "speed_label": _speed_label(p.get("speed")) if up else "—",
                 "duplex": (p.get("duplex_mode") or "").replace("-", "") or None,
-                "slow": up and speed is not None and 0 < speed < 1000 and p.get("phy_type") != "SFP",
-                "half": up and (p.get("duplex_mode") or "").lower() == "half",
+                # LAGs are logical: their duplex/speed is not a link setting
+                # (AOS-CX reports lagN as half duplex); member ports are checked.
+                "slow": up and speed is not None and 0 < speed < 1000 and p.get("phy_type") != "SFP"
+                        and not is_lag(pn),
+                "half": up and (p.get("duplex_mode") or "").lower() == "half" and not is_lag(pn),
                 "poe": (p.get("poe_state") or "").lower() == "up", "poe_w": poe_w,
                 "vlan": p.get("vlan"), "mode": p.get("mode"), "uplink": p.get("is_uplink"),
                 "down_reason": p.get("intf_state_down_reason"), "phy": p.get("phy_type"),
