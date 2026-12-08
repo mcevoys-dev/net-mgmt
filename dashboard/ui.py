@@ -2074,7 +2074,7 @@ WIRELESS_HTML = _page(_RSSI + r"""
 
 WIRED_HTML = _page(r"""
 {% set sws = clients | map(attribute='switch_display') | reject('none') | unique | sort | list %}
-{% call page_head('Wired Clients', (clients | length) ~ ' connected via Aruba switches') %}{% endcall %}
+{% call page_head('Wired Clients', (clients | length) ~ ' devices plugged into your switches') %}{% endcall %}
 <section class="card" data-table="wd-table">
   <div class="tbl-tools" style="padding-top:.9rem">
     <label class="tbl-filter">{{ icon('search') }}<input type="text" placeholder="Filter by name, IP, MAC, port…"/></label>
@@ -2093,8 +2093,8 @@ WIRED_HTML = _page(r"""
         {% for c in clients %}
         <tr data-tags="{% for s in sws %}{% if s == c.switch_display %}sw-{{ loop.index }}{% endif %}{% endfor %}">
           <td>
-            <div class="dev-name">{{ c.name or c.macaddr }}</div>
-            <div class="dev-sub">{{ c.macaddr }}</div>
+            <div class="dev-name{% if not c.name %} mono{% endif %}">{{ c.name or c.macaddr }}</div>
+            {% if c.name %}<div class="dev-sub">{{ c.macaddr }}</div>{% endif %}
             {% if c.vendor %}<div class="dev-vendor">{{ c.vendor }}</div>{% endif %}
           </td>
           <td class="mono">{{ c.ip_address or "—" }}</td>

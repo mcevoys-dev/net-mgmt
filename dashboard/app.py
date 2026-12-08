@@ -247,19 +247,14 @@ def load_opnsense_creds() -> tuple:
 
 # ── MAC vendor lookup (OUI) ───────────────────────────────────────────────────
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=2048)
 def mac_vendor(mac: str) -> str:
-    """Look up MAC vendor via macvendors.com API (cached)."""
-    try:
-        r = requests.get(
-            f"https://api.macvendors.com/{mac}",
-            timeout=3
-        )
-        if r.status_code == 200:
-            return r.text.strip()
-    except Exception:
-        pass
-    return ""
+    """Vendor for a MAC from the local OUI database (mac_vendor_lookup).
+    No network call: the online service rate-limited us to about one lookup a
+    second, so most answers came back empty (and were cached that way), and it
+    sent every MAC on the network to a third party."""
+    from gap_analysis import vendor_of
+    return vendor_of(mac)
 
 def enrich_mac(mac: str) -> dict:
     """Return mac + vendor string."""
@@ -758,8 +753,11 @@ def fetch_all() -> dict:
     # so every page shows them whichever cloud manages the switch.
     if CFG.mist.enabled and CFG.mist.switches and MIST_SITE_ID:
         try:
+            gear = ([a.get("mac") for a in results.get("mist", {}).get("aps", [])]
+                    + [s.get("macaddr") for s in results["central"].get("switches", [])]
+                    + list(CFG.inventory.extra_infrastructure_macs))
             mist_switches.merge(results["central"],
-                                mist_switches.fetch(MistClient().get, MIST_SITE_ID))
+                                mist_switches.fetch(MistClient().get, MIST_SITE_ID, infra_macs=gear))
         except Exception as e:
             errors.append(f"Mist switches: {e}")
 
@@ -1153,10 +1151,12 @@ def enrich_wired_clients(clients, switches):
         mac = c.get("macaddr", "")
         serial = c.get("associated_device", "")
         sw_name = sw_lookup.get(serial, "")
+        name = c.get("name") or c.get("hostname") or ""
         out.append({
             **c,
-            "name": c.get("name") or c.get("hostname") or "",
-            "vendor": mac_vendor(mac.upper()) if mac else "",
+            "name": "" if name.lower() == mac.lower() else name,   # Mist uses the MAC as the name
+            # Mist supplies the vendor; Central does not.
+            "vendor": c.get("manufacturer") or (mac_vendor(mac.upper()) if mac else ""),
             "switch_display": sw_name or serial or "—",
             "switch_serial":  serial if sw_name and serial != sw_name else "",
             "last_seen": fmt_relative(seen_for(mac).get("last")),
@@ -1520,7 +1520,7 @@ def build_gap(d):
     return analyze_gap(
         arp_hosts        = _arp_cache.get("hosts", []),
         mist_clients     = mist.get("clients", []),
-        central_wired    = central.get("clients", []),
+        central_wired    = central.get("clients", []) + central.get("infra_wired", []),
         dhcp_leases      = dhcp,
         mist_aps         = mist.get("aps", []),
         switches         = central.get("switches", []),
@@ -1660,7 +1660,7 @@ def devices():
     recon = reconcile_mod.reconcile(
         _arp_cache.get("hosts", []),
         mist.get("clients", []),
-        central.get("clients", []),
+        central.get("clients", []) + central.get("infra_wired", []),
         mist.get("aps", []),
         switches=central.get("switches", []),
         extra_infra_macs=EXTRA_INFRA_MACS,
@@ -1770,7 +1770,9 @@ def topology_page():
         mist.get("aps", []),
         mist.get("clients", []),
         include_clients=True,   # JS filters client visibility via the toggle
-        wired_clients=central.get("clients", []),
+        # infra_wired keeps gear such as a controller on the map; topology
+        # itself leaves out APs, switches and uplink-port entries.
+        wired_clients=central.get("clients", []) + central.get("infra_wired", []),
         include_wired=True,     # JS filters wired visibility via the toggle
         ports=central.get("mist_ports"),
     )

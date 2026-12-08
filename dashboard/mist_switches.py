@@ -181,10 +181,13 @@ def _central_client(c, switches_by_mac):
     }
 
 
-def fetch(get, site_id):
-    """Return {"switches": [...], "clients": [...], "ports": {serial: [...]},
-    "details": {serial: {...}}} in Central's shapes. ``get(path, params=)``
-    must return parsed JSON from the Mist API."""
+def fetch(get, site_id, infra_macs=()):
+    """Return {"switches": [...], "clients": [...], "infra_clients": [...],
+    "ports": {serial: [...]}, "details": {serial: {...}}} in Central's shapes.
+    ``get(path, params=)`` must return parsed JSON from the Mist API.
+    ``infra_macs``: MACs of our own network gear (APs, Central switches,
+    inventory.extra_infrastructure_macs), kept out of the client list."""
+    infra_macs = {_plain(m) for m in infra_macs if m}
     raw = get(f"/sites/{site_id}/stats/devices", params={"type": "switch"}) or []
     if isinstance(raw, dict):           # an error body, e.g. {"detail": ...}
         raise RuntimeError(str(raw.get("detail") or raw)[:200])
@@ -198,8 +201,11 @@ def fetch(get, site_id):
         return {"switches": [], "clients": [], "ports": {}, "details": {}}
 
     ports = {s["serial"]: [] for s in switches}
+    raw_port = {}                       # (switch serial, port id) -> Mist record
     for p in _search(get, f"/sites/{site_id}/stats/ports/search", {"type": "switch"}):
         sw = by_mac.get(_plain(p.get("mac")))
+        if sw:
+            raw_port[(sw["serial"], p.get("port_id"))] = p
         # The out-of-band management interface is not a switch port.
         if sw and str(p.get("port_id") or "").lower() not in ("mgmt", "vme", "em0", "fxp0"):
             ports[sw["serial"]].append(_central_port(p))
@@ -209,7 +215,19 @@ def fetch(get, site_id):
     # Mist also lists the switches' own neighbours (APs, other switches) as
     # wired clients; drop entries for our own switch MACs.
     clients = [c for c in clients if _plain(c["macaddr"]) not in by_mac]
-    return {"switches": switches, "clients": clients, "ports": ports, "details": details}
+
+    # Mist's wired-client list also holds network gear: our APs, other
+    # switches, a controller, and whatever is on the uplink port (the
+    # firewall). Central did not list those as clients, so keep them apart:
+    # counts and the Wired page skip them, gap analysis still treats them as
+    # accounted for. (LLDP alone is not enough: PCs and printers send it too.)
+    real, infra = [], []
+    for c in clients:
+        p = raw_port.get((c["associated_device"], c["interface_port"])) or {}
+        is_infra = bool(p.get("uplink")) or _plain(c["macaddr"]) in infra_macs
+        (infra if is_infra else real).append(c)
+    return {"switches": switches, "clients": real, "infra_clients": infra,
+            "ports": ports, "details": details}
 
 
 def merge(central, mist_sw):
@@ -221,11 +239,13 @@ def merge(central, mist_sw):
     mist_names = {s["name"] for s in mist_sw["switches"]}
     central["switches"] = [s for s in central.get("switches", [])
                            if s.get("serial") not in mist_serials] + mist_sw["switches"]
-    seen = {_plain(c["macaddr"]) for c in mist_sw["clients"]}
+    infra = mist_sw.get("infra_clients") or []
+    seen = {_plain(c["macaddr"]) for c in mist_sw["clients"] + infra}
     central["clients"] = [c for c in central.get("clients", [])
                           if _plain(c.get("macaddr")) not in seen
                           and c.get("associated_device") not in mist_serials
                           and c.get("associated_device_name") not in mist_names] + mist_sw["clients"]
+    central["infra_wired"] = infra
     central["mist_ports"] = mist_sw["ports"]
     central["mist_details"] = mist_sw["details"]
     return central
